@@ -546,7 +546,8 @@ body {
 .ws-edge-tab-trigger {
   position: fixed;
   left: 0;
-  top: 168px;
+  top: 50%;
+  transform: translateY(-50%);
   z-index: 50;
   display: inline-flex;
   align-items: center;
@@ -569,7 +570,7 @@ body {
   background: var(--bg-lilac);
   color: var(--text-on-lilac);
   border-color: var(--border-strong);
-  transform: translateX(3px);
+  transform: translateY(-50%) translateX(3px);
 }
 
 /* Polished Sub-Tab Item Cards inside Left Drawer */

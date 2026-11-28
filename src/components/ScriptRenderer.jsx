@@ -105,31 +105,63 @@ export default function ScriptRenderer({
   const [draftType, setDraftType] = useState('paragraph');
   const [editingTitle, setEditingTitle] = useState(false);
   const [titleDraft, setTitleDraft] = useState('');
-  const [metaExpanded, setMetaExpanded] = useState(!simpleMode);
+  const [metaExpanded, setMetaExpanded] = useState(
+    readerPrefs?.showMetadataSheet !== undefined ? readerPrefs.showMetadataSheet : !simpleMode
+  );
 
   useEffect(() => {
-    setMetaExpanded(!simpleMode);
-  }, [simpleMode]);
+    if (readerPrefs?.showMetadataSheet !== undefined) {
+      setMetaExpanded(readerPrefs.showMetadataSheet);
+    } else {
+      setMetaExpanded(!simpleMode);
+    }
+  }, [simpleMode, readerPrefs?.showMetadataSheet]);
 
-  const nativeTheme = script?.nativeTheme || 'history';
+  const effectiveTheme =
+    readerPrefs?.accentOverride && readerPrefs.accentOverride !== 'auto'
+      ? readerPrefs.accentOverride
+      : script?.nativeTheme || 'history';
+
   const themeVars = useMemo(() => {
-    if (nativeTheme === 'adnan') {
+    if (effectiveTheme === 'adnan') {
       return {
         '--theme-accent-main': 'var(--script-emerald)',
         '--theme-accent-tint': 'var(--script-emerald-tint)',
       };
     }
-    if (nativeTheme === 'crime') {
+    if (effectiveTheme === 'crime') {
       return {
         '--theme-accent-main': 'var(--script-crimson)',
         '--theme-accent-tint': 'var(--script-crimson-tint)',
+      };
+    }
+    if (effectiveTheme === 'wine') {
+      return {
+        '--theme-accent-main': 'var(--bg-wine)',
+        '--theme-accent-tint': 'var(--bg-lilac-soft)',
+      };
+    }
+    if (effectiveTheme === 'violet') {
+      return {
+        '--theme-accent-main': 'var(--text-link)',
+        '--theme-accent-tint': 'var(--bg-lilac-soft)',
       };
     }
     return {
       '--theme-accent-main': 'var(--script-navy)',
       '--theme-accent-tint': 'var(--script-navy-tint)',
     };
-  }, [nativeTheme]);
+  }, [effectiveTheme]);
+
+  const fontOverrideStyle = useMemo(() => {
+    const ff = readerPrefs?.fontFamily;
+    if (!ff || ff === 'auto') return undefined;
+    if (ff === 'serif') return "'Source Serif 4', Georgia, serif";
+    if (ff === 'sans') return "'Inter', ui-sans-serif, system-ui, sans-serif";
+    if (ff === 'georgia') return "Georgia, 'Times New Roman', serif";
+    if (ff === 'mono') return "'Courier Prime', 'Courier New', monospace";
+    return undefined;
+  }, [readerPrefs?.fontFamily]);
 
   const blocks = script?.blocks || [];
   const showCues = activeStyle === 'teleprompter' ? readerPrefs.showCuesInTeleprompter : readerPrefs.showCues;
@@ -233,6 +265,7 @@ export default function ScriptRenderer({
       className={`script-sheet script-style-${activeStyle}`}
       style={{
         ...themeVars,
+        fontFamily: fontOverrideStyle,
         '--reader-font-size': `${readerPrefs.fontSize}px`,
         '--reader-line-height': readerPrefs.lineHeight,
         '--reader-max-width': activeStyle === 'av_two_column' ? '1040px' : `${readerPrefs.maxWidth}px`,
@@ -246,7 +279,7 @@ export default function ScriptRenderer({
           fontWeight: 700,
           letterSpacing: '0.08em',
           textTransform: 'uppercase',
-          color: nativeTheme === 'adnan' ? 'var(--script-gold)' : 'var(--text-link)',
+          color: effectiveTheme === 'adnan' ? 'var(--script-gold)' : 'var(--theme-accent-main)',
           marginBottom: 8,
           display: 'flex',
           alignItems: 'center',

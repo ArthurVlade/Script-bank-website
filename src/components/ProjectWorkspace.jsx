@@ -29,6 +29,9 @@ import {
   PanelLeftClose,
   ChevronLeft,
   ChevronRight,
+  ChevronUp,
+  Palette,
+  RotateCcw,
   X,
 } from 'lucide-react';
 import ScriptRenderer from './ScriptRenderer';
@@ -112,9 +115,8 @@ export default function ProjectWorkspace({
   const [showScriptsDrawer, setShowScriptsDrawer] = useState(false);
 
   const [editMode, setEditMode] = useState(false);
-  const [showStyleMenu, setShowStyleMenu] = useState(false);
+  const [showDesignPanel, setShowDesignPanel] = useState(false);
   const [showOptionsMenu, setShowOptionsMenu] = useState(false);
-  const [showReadingControls, setShowReadingControls] = useState(false);
 
   const [showTeleprompter, setShowTeleprompter] = useState(false);
   const [showBackupVault, setShowBackupVault] = useState(false);
@@ -123,17 +125,21 @@ export default function ProjectWorkspace({
   const [toast, setToast] = useState(null);
   const [customWpm, setCustomWpm] = useState(175);
 
-  const styleMenuRef = useRef(null);
   const optionsMenuRef = useRef(null);
 
-  const [readerPrefs, setReaderPrefs] = useState({
+  const DEFAULT_READER_PREFS = {
     fontSize: 17,
     lineHeight: 1.6,
-    maxWidth: 800,
+    maxWidth: 820,
+    fontFamily: 'auto',
+    accentOverride: 'auto',
     showCues: true,
     showCuesInTeleprompter: false,
     highlightCitations: true,
-  });
+    showMetadataSheet: undefined,
+  };
+
+  const [readerPrefs, setReaderPrefs] = useState(DEFAULT_READER_PREFS);
 
   const isStudio = workspaceMode === 'studio';
 
@@ -144,9 +150,6 @@ export default function ProjectWorkspace({
   // Close popovers on outside click & Escape closes scripts drawer
   useEffect(() => {
     const onDocClick = (e) => {
-      if (styleMenuRef.current && !styleMenuRef.current.contains(e.target)) {
-        setShowStyleMenu(false);
-      }
       if (optionsMenuRef.current && !optionsMenuRef.current.contains(e.target)) {
         setShowOptionsMenu(false);
       }
@@ -154,7 +157,6 @@ export default function ProjectWorkspace({
     const onKeyDown = (e) => {
       if (e.key === 'Escape') {
         setShowScriptsDrawer(false);
-        setShowStyleMenu(false);
         setShowOptionsMenu(false);
       }
     };
@@ -224,7 +226,6 @@ export default function ProjectWorkspace({
   }, [scripts, tabFilter]);
 
   const handleStyleChange = async (newStyle) => {
-    setShowStyleMenu(false);
     if (!activeScript || activeScript.activeStyle === newStyle) return;
     const res = await updateScript(project.id, activeScript.id, { activeStyle: newStyle });
     const nextProj = {
@@ -238,7 +239,6 @@ export default function ProjectWorkspace({
   };
 
   const handleBatchStyleAll = async () => {
-    setShowStyleMenu(false);
     if (!activeScript) return;
     const curStyle = activeScript.activeStyle || 'original';
     const res = await applyStyleToAllScripts(project.id, curStyle);
@@ -625,80 +625,26 @@ export default function ProjectWorkspace({
                   )}
                 </div>
 
-                {/* Friendly Style Picker Dropdown (Shows clear descriptions for every style!) */}
-                <div ref={styleMenuRef} style={{ position: 'relative' }}>
-                  <button
-                    type="button"
-                    className="sh-btn-outline"
-                    onClick={() => {
-                      setShowStyleMenu((v) => !v);
-                      setShowOptionsMenu(false);
-                    }}
-                    style={{
-                      height: 36,
-                      padding: '0 13px',
-                      gap: 8,
-                      fontWeight: 500,
-                    }}
-                  >
-                    <span style={{ color: 'var(--text-secondary)', fontSize: 12.5 }}>Format:</span>
-                    <span>{currentStyleObj.short}</span>
-                    <ChevronDown size={14} style={{ color: 'var(--text-secondary)' }} />
-                  </button>
-
-                  {showStyleMenu && (
-                    <div className="sh-popover" style={{ left: 0, width: 340 }}>
-                      <div className="sh-popover-header">
-                        <div style={{ fontWeight: 650, fontSize: 13 }}>Choose Script Format</div>
-                        <div className="sh-caption">
-                          Changes layout &amp; typography without altering your script text.
-                        </div>
-                      </div>
-
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: 4, padding: 6 }}>
-                        {SCRIPT_STYLES.map((st) => {
-                          const Icon = st.icon;
-                          const selected = currentStyleObj.id === st.id;
-                          return (
-                            <button
-                              key={st.id}
-                              type="button"
-                              onClick={() => handleStyleChange(st.id)}
-                              className={`sh-popover-item ${selected ? 'active' : ''}`}
-                            >
-                              <div className="sh-popover-icon">
-                                <Icon size={15} />
-                              </div>
-                              <div style={{ flex: 1, minWidth: 0 }}>
-                                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                                  <span style={{ fontWeight: 600, fontSize: 13.5 }}>{st.name}</span>
-                                  {selected && <Check size={14} />}
-                                </div>
-                                <div style={{ fontSize: 12, opacity: 0.78, marginTop: 2, lineHeight: 1.38 }}>
-                                  {st.desc}
-                                </div>
-                              </div>
-                            </button>
-                          );
-                        })}
-                      </div>
-
-                      {(isStudio || showAdvancedInSimple) && scripts.length > 1 && (
-                        <div style={{ padding: '8px 10px', borderTop: '1px solid var(--border-hairline)' }}>
-                          <button
-                            type="button"
-                            className="sh-btn-ghost"
-                            onClick={handleBatchStyleAll}
-                            style={{ width: '100%', justifyContent: 'flex-start', fontSize: 12.5 }}
-                          >
-                            <Sparkles size={13} style={{ color: 'var(--text-link)' }} />
-                            <span>Apply &ldquo;{currentStyleObj.short}&rdquo; to all {scripts.length} scripts</span>
-                          </button>
-                        </div>
-                      )}
-                    </div>
-                  )}
-                </div>
+                {/* Prominent Design & Formatting Toggle right inside the Script Panel */}
+                <button
+                  type="button"
+                  className={showDesignPanel ? 'sh-btn-lilac' : 'sh-btn-outline'}
+                  onClick={() => {
+                    setShowDesignPanel((v) => !v);
+                    setShowOptionsMenu(false);
+                  }}
+                  style={{
+                    height: 36,
+                    padding: '0 13px',
+                    gap: 7,
+                    fontWeight: 600,
+                  }}
+                  title="Customize typography, font size, spacing, page width, colors & formatting overlays"
+                >
+                  <Palette size={14} />
+                  <span>Design &amp; Format</span>
+                  {showDesignPanel ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+                </button>
 
                 {/* Clear Simple Mode vs Studio Mode Switcher */}
                 <div
@@ -810,10 +756,7 @@ export default function ProjectWorkspace({
                       <button
                         type="button"
                         className="sh-btn-outline"
-                        onClick={() => {
-                          setShowOptionsMenu((v) => !v);
-                          setShowStyleMenu(false);
-                        }}
+                        onClick={() => setShowOptionsMenu((v) => !v)}
                       >
                         <MoreHorizontal size={15} />
                         <span>Options</span>
@@ -849,15 +792,15 @@ export default function ProjectWorkspace({
                               className="sh-popover-item"
                               onClick={() => {
                                 setShowOptionsMenu(false);
-                                setShowReadingControls((v) => !v);
+                                setShowDesignPanel((v) => !v);
                               }}
                             >
-                              <div className="sh-popover-icon"><Sliders size={15} /></div>
+                              <div className="sh-popover-icon"><Palette size={15} /></div>
                               <div>
                                 <div style={{ fontWeight: 600, fontSize: 13.5 }}>
-                                  {showReadingControls ? 'Hide Reading Settings' : 'Reading Settings'}
+                                  {showDesignPanel ? 'Hide Design & Formatting' : 'Design & Formatting'}
                                 </div>
-                                <div className="sh-caption">Adjust text size, line spacing, and cue visibility.</div>
+                                <div className="sh-caption">Customize typeface, size, spacing, page width, colors &amp; cues.</div>
                               </div>
                             </button>
 
@@ -927,7 +870,7 @@ export default function ProjectWorkspace({
                               <div>
                                 <div style={{ fontWeight: 600 }}>Show Advanced Settings</div>
                                 <div className="sh-caption">
-                                  Reveals quick word count, runtime stats, reading sliders &amp; full-bank exports in Simple Mode.
+                                  Reveals quick word count, runtime stats &amp; full-bank export right below the style bar.
                                 </div>
                               </div>
                             </label>
@@ -941,90 +884,383 @@ export default function ProjectWorkspace({
             </div>
           )}
 
-          {/* Opt-In Reading Settings / Advanced Settings Tray (ONLY shown in Simple Mode when enabled!) */}
-          {!isStudio && activeScript && (showReadingControls || showAdvancedInSimple) && (
+          {/* ====================================================================
+              DIRECT IN-PANEL SCRIPT STYLE & FORMAT SELECTOR BAR
+             ==================================================================== */}
+          {activeScript && (
             <div
+              className="ws-toolbar"
               style={{
-                padding: '12px 24px',
+                padding: '10px 24px',
                 background: 'var(--bg-card-alt)',
                 borderBottom: '1px solid var(--border-hairline)',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'space-between',
-                gap: 18,
+                gap: 12,
                 flexWrap: 'wrap',
-                fontSize: 13,
               }}
             >
-              <div className="sh-tabular" style={{ display: 'flex', alignItems: 'center', gap: 18, flexWrap: 'wrap' }}>
-                <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
-                  <span style={{ color: 'var(--text-secondary)' }}>Text size ({readerPrefs.fontSize}px)</span>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                <span
+                  style={{
+                    fontSize: 11.5,
+                    fontWeight: 700,
+                    letterSpacing: '0.06em',
+                    textTransform: 'uppercase',
+                    color: 'var(--text-secondary)',
+                  }}
+                >
+                  Script Style:
+                </span>
+
+                <div
+                  style={{
+                    display: 'inline-flex',
+                    flexWrap: 'wrap',
+                    gap: 4,
+                    padding: 3,
+                    borderRadius: 10,
+                    background: 'var(--bg-canvas)',
+                    border: '1px solid var(--border-hairline)',
+                  }}
+                >
+                  {SCRIPT_STYLES.map((st) => {
+                    const selected = currentStyleObj.id === st.id;
+                    return (
+                      <button
+                        key={st.id}
+                        type="button"
+                        onClick={() => handleStyleChange(st.id)}
+                        title={st.desc}
+                        style={{
+                          padding: '5px 11px',
+                          borderRadius: 7,
+                          border: selected ? '1px solid var(--border-strong)' : '1px solid transparent',
+                          background: selected ? 'var(--bg-lilac)' : 'transparent',
+                          color: selected ? 'var(--text-on-lilac)' : 'var(--text-secondary)',
+                          fontSize: 12.5,
+                          fontWeight: selected ? 650 : 500,
+                          cursor: 'pointer',
+                          transition: 'all 0.14s ease',
+                        }}
+                      >
+                        {st.short}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                {scripts.length > 1 && (isStudio || showDesignPanel || showAdvancedInSimple) && (
+                  <button
+                    type="button"
+                    className="sh-btn-ghost"
+                    style={{ fontSize: 12, padding: '5px 10px' }}
+                    onClick={handleBatchStyleAll}
+                    title={`Apply "${currentStyleObj.short}" format across all ${scripts.length} scripts with automatic backups`}
+                  >
+                    <Sparkles size={13} style={{ color: 'var(--text-link)' }} />
+                    <span>Apply to all {scripts.length} scripts</span>
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  className="sh-link"
+                  style={{ fontSize: 12.5, fontWeight: 550 }}
+                  onClick={() => setShowDesignPanel((v) => !v)}
+                >
+                  <Sliders size={13} />
+                  <span>{showDesignPanel ? 'Hide Design Controls' : 'Customize Design & Formatting'}</span>
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* ====================================================================
+              EXPANDABLE DESIGN & FORMATTING STUDIO PANEL (NON-DESTRUCTIVE!)
+             ==================================================================== */}
+          {activeScript && showDesignPanel && (
+            <div
+              className="ws-toolbar"
+              style={{
+                padding: '16px 24px',
+                background: 'var(--bg-card)',
+                borderBottom: '1px solid var(--border-hairline)',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 14,
+              }}
+            >
+              {/* Row 1: Typography, Text Size, Line Spacing, Page Width */}
+              <div
+                style={{
+                  display: 'grid',
+                  gridTemplateColumns: 'repeat(auto-fit, minmax(195px, 1fr))',
+                  gap: 14,
+                }}
+              >
+                {/* Typeface */}
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                  <span style={{ fontSize: 11.5, fontWeight: 700, color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+                    Typeface
+                  </span>
+                  <select
+                    value={readerPrefs.fontFamily}
+                    onChange={(e) => setReaderPrefs((p) => ({ ...p, fontFamily: e.target.value }))}
+                    style={{
+                      padding: '7px 10px',
+                      borderRadius: 8,
+                      border: '1px solid var(--border-hairline)',
+                      background: 'var(--bg-canvas)',
+                      color: 'var(--text-primary)',
+                      fontSize: 13,
+                      fontFamily: 'inherit',
+                    }}
+                  >
+                    <option value="auto">Auto (Style Default)</option>
+                    <option value="serif">Editorial Serif (Source Serif)</option>
+                    <option value="sans">Clean Sans (Inter)</option>
+                    <option value="georgia">Classic Georgia</option>
+                    <option value="mono">Courier Screenplay</option>
+                  </select>
+                </div>
+
+                {/* Text Size */}
+                <div className="sh-tabular" style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11.5, fontWeight: 700, color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+                    <span>Text Size</span>
+                    <span style={{ color: 'var(--text-primary)' }}>{readerPrefs.fontSize}px</span>
+                  </div>
                   <input
                     type="range"
                     min={14}
-                    max={26}
+                    max={28}
                     value={readerPrefs.fontSize}
                     onChange={(e) => setReaderPrefs((p) => ({ ...p, fontSize: Number(e.target.value) }))}
-                    style={{ width: 90 }}
+                    style={{ width: '100%', marginTop: 6 }}
                   />
-                </label>
+                </div>
 
-                <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
-                  <span style={{ color: 'var(--text-secondary)' }}>Spacing ({readerPrefs.lineHeight}x)</span>
-                  <input
-                    type="range"
-                    min={1.3}
-                    max={1.9}
-                    step={0.05}
-                    value={readerPrefs.lineHeight}
-                    onChange={(e) => setReaderPrefs((p) => ({ ...p, lineHeight: Number(e.target.value) }))}
-                    style={{ width: 90 }}
-                  />
-                </label>
+                {/* Line Spacing */}
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                  <span style={{ fontSize: 11.5, fontWeight: 700, color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+                    Line Spacing
+                  </span>
+                  <div style={{ display: 'flex', gap: 4 }}>
+                    {[
+                      { label: 'Compact', val: 1.38 },
+                      { label: 'Normal', val: 1.6 },
+                      { label: 'Airy', val: 1.85 },
+                    ].map((opt) => {
+                      const act = Math.abs(readerPrefs.lineHeight - opt.val) < 0.08;
+                      return (
+                        <button
+                          key={opt.label}
+                          type="button"
+                          onClick={() => setReaderPrefs((p) => ({ ...p, lineHeight: opt.val }))}
+                          style={{
+                            flex: 1,
+                            padding: '6px 6px',
+                            borderRadius: 7,
+                            border: act ? '1px solid var(--border-strong)' : '1px solid var(--border-hairline)',
+                            background: act ? 'var(--bg-lilac)' : 'var(--bg-canvas)',
+                            color: act ? 'var(--text-on-lilac)' : 'var(--text-secondary)',
+                            fontSize: 12,
+                            fontWeight: act ? 650 : 500,
+                            cursor: 'pointer',
+                          }}
+                        >
+                          {opt.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
 
-                <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, cursor: 'pointer' }}>
-                  <input
-                    type="checkbox"
-                    checked={readerPrefs.showCues}
-                    onChange={(e) =>
-                      setReaderPrefs((p) => ({
-                        ...p,
-                        showCues: e.target.checked,
-                        showCuesInTeleprompter: e.target.checked,
-                      }))
-                    }
-                  />
-                  <span>Show [B-ROLL / SFX] cues</span>
-                </label>
-
-                <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, cursor: 'pointer' }}>
-                  <input
-                    type="checkbox"
-                    checked={readerPrefs.highlightCitations}
-                    onChange={(e) =>
-                      setReaderPrefs((p) => ({ ...p, highlightCitations: e.target.checked }))
-                    }
-                  />
-                  <span>Highlight inline citations</span>
-                </label>
+                {/* Page Width */}
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                  <span style={{ fontSize: 11.5, fontWeight: 700, color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+                    Page Width
+                  </span>
+                  <div style={{ display: 'flex', gap: 4 }}>
+                    {[
+                      { label: 'Narrow', val: 680 },
+                      { label: 'Editorial', val: 820 },
+                      { label: 'Wide', val: 1040 },
+                    ].map((opt) => {
+                      const act = readerPrefs.maxWidth === opt.val;
+                      return (
+                        <button
+                          key={opt.label}
+                          type="button"
+                          onClick={() => setReaderPrefs((p) => ({ ...p, maxWidth: opt.val }))}
+                          style={{
+                            flex: 1,
+                            padding: '6px 6px',
+                            borderRadius: 7,
+                            border: act ? '1px solid var(--border-strong)' : '1px solid var(--border-hairline)',
+                            background: act ? 'var(--bg-lilac)' : 'var(--bg-canvas)',
+                            color: act ? 'var(--text-on-lilac)' : 'var(--text-secondary)',
+                            fontSize: 12,
+                            fontWeight: act ? 650 : 500,
+                            cursor: 'pointer',
+                          }}
+                        >
+                          {opt.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
               </div>
 
-              {showAdvancedInSimple && (
-                <div className="sh-tabular" style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
-                  <span style={{ color: 'var(--text-secondary)' }}>
-                    <strong>{(metrics.spokenWords || 0).toLocaleString()}</strong> spoken words •{' '}
-                    <strong>{metrics.runtime175Min} min</strong> (@175 WPM)
+              {/* Row 2: Accent Color Palette Swatches + Formatting Overlays + Reset */}
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 16,
+                  paddingTop: 12,
+                  borderTop: '1px solid var(--border-hairline)',
+                  flexWrap: 'wrap',
+                  fontSize: 12.5,
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                  <span style={{ fontSize: 11.5, fontWeight: 700, color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+                    Accent Color:
                   </span>
+                  {[
+                    { id: 'auto', label: 'DOCX Default', swatch: 'linear-gradient(135deg, #0b5d3b 50%, #a67c2e 50%)' },
+                    { id: 'adnan', label: 'Emerald', swatch: '#0b5d3b' },
+                    { id: 'wine', label: 'Wine', swatch: '#421d24' },
+                    { id: 'history', label: 'Navy', swatch: '#14284b' },
+                    { id: 'crime', label: 'Crimson', swatch: '#8b1e1e' },
+                    { id: 'violet', label: 'Violet', swatch: '#714cb6' },
+                  ].map((sw) => {
+                    const act = readerPrefs.accentOverride === sw.id;
+                    return (
+                      <button
+                        key={sw.id}
+                        type="button"
+                        onClick={() => setReaderPrefs((p) => ({ ...p, accentOverride: sw.id }))}
+                        style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: 6,
+                          padding: '4px 10px',
+                          borderRadius: 999,
+                          border: act ? '1px solid var(--border-strong)' : '1px solid var(--border-hairline)',
+                          background: act ? 'var(--bg-lilac)' : 'var(--bg-canvas)',
+                          color: act ? 'var(--text-on-lilac)' : 'var(--text-primary)',
+                          fontSize: 12,
+                          fontWeight: act ? 650 : 500,
+                          cursor: 'pointer',
+                        }}
+                      >
+                        <span
+                          style={{
+                            width: 10,
+                            height: 10,
+                            borderRadius: '50%',
+                            background: sw.swatch,
+                            border: '1px solid rgba(0,0,0,0.18)',
+                          }}
+                        />
+                        <span>{sw.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <div style={{ display: 'flex', alignItems: 'center', gap: 14, flexWrap: 'wrap' }}>
+                  <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, cursor: 'pointer' }}>
+                    <input
+                      type="checkbox"
+                      checked={readerPrefs.showCues}
+                      onChange={(e) =>
+                        setReaderPrefs((p) => ({
+                          ...p,
+                          showCues: e.target.checked,
+                          showCuesInTeleprompter: e.target.checked,
+                        }))
+                      }
+                    />
+                    <span>[B-ROLL / SFX] cues</span>
+                  </label>
+
+                  <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, cursor: 'pointer' }}>
+                    <input
+                      type="checkbox"
+                      checked={readerPrefs.highlightCitations}
+                      onChange={(e) =>
+                        setReaderPrefs((p) => ({ ...p, highlightCitations: e.target.checked }))
+                      }
+                    />
+                    <span>Highlight citations</span>
+                  </label>
+
+                  <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, cursor: 'pointer' }}>
+                    <input
+                      type="checkbox"
+                      checked={
+                        readerPrefs.showMetadataSheet !== undefined
+                          ? readerPrefs.showMetadataSheet
+                          : isStudio
+                      }
+                      onChange={(e) =>
+                        setReaderPrefs((p) => ({ ...p, showMetadataSheet: e.target.checked }))
+                      }
+                    />
+                    <span>Metadata sheet</span>
+                  </label>
+
                   <button
                     type="button"
-                    className="sh-link"
-                    style={{ fontSize: 12.5 }}
-                    onClick={() => downloadCompendiumDocx(project, activeScript.activeStyle)}
+                    className="sh-btn-ghost"
+                    style={{ fontSize: 12, padding: '4px 8px' }}
+                    onClick={() => setReaderPrefs(DEFAULT_READER_PREFS)}
                   >
-                    Export All {scripts.length} Scripts (.DOCX)
+                    <RotateCcw size={12} /> Reset
                   </button>
                 </div>
-              )}
+              </div>
+            </div>
+          )}
+
+          {/* Opt-In Advanced Stats Strip in Simple Mode (when Show Advanced Settings is enabled) */}
+          {!isStudio && activeScript && showAdvancedInSimple && (
+            <div
+              className="sh-tabular"
+              style={{
+                padding: '9px 24px',
+                background: 'var(--bg-lilac-soft)',
+                borderBottom: '1px solid var(--border-hairline)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 14,
+                flexWrap: 'wrap',
+                fontSize: 12.5,
+              }}
+            >
+              <span>
+                <strong>{(metrics.spokenWords || 0).toLocaleString()}</strong> pure spoken words •{' '}
+                <strong>{metrics.runtime175Min} min</strong> (@175 WPM edited) •{' '}
+                <strong>{metrics.runtime150Min} min</strong> (@150 WPM raw)
+              </span>
+              <button
+                type="button"
+                className="sh-link"
+                style={{ fontSize: 12.5 }}
+                onClick={() => downloadCompendiumDocx(project, activeScript.activeStyle)}
+              >
+                Export All {scripts.length} Scripts (.DOCX)
+              </button>
             </div>
           )}
 
