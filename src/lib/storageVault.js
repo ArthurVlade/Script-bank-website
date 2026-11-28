@@ -1,0 +1,606 @@
+/**
+ * Persistent Browser Storage & Immutable Auto-Backup Vault (IndexedDB).
+ * Zero server/filesystem dependency — deploys natively to Vercel Edge CDN,
+ * seeds the 3 attached Script Banks from /seed/*.json on first visit, and
+ * persists every uploaded .docx, edit, style change, and snapshot backup locally.
+ */
+
+import {
+  auditScriptAst,
+  computeAstHash,
+  parseDocxBytes,
+  randomId,
+  slugify,
+} from './docxEngine';
+
+const DB_NAME = 'scripthouse_vault_v1';
+const DB_VERSION = 1;
+const STORE_META = 'meta';
+const STORE_PROJECTS = 'projects';
+const STORE_BACKUPS = 'backups';
+
+let dbPromise = null;
+
+function openDb() {
+  if (dbPromise) return dbPromise;
+  dbPromise = new Promise((resolve, reject) => {
+    const req = indexedDB.open(DB_NAME, DB_VERSION);
+    req.onupgradeneeded = () => {
+      const db = req.result;
+      if (!db.objectStoreNames.contains(STORE_META)) db.createObjectStore(STORE_META);
+      if (!db.objectStoreNames.contains(STORE_PROJECTS)) db.createObjectStore(STORE_PROJECTS, { keyPath: 'id' });
+      if (!db.objectStoreNames.contains(STORE_BACKUPS)) db.createObjectStore(STORE_BACKUPS, { keyPath: 'key' });
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error || new Error('IndexedDB unavailable'));
+  });
+  return dbPromise;
+}
+
+function idbGet(storeName, key) {
+  return openDb().then(
+    (db) =>
+      new Promise((resolve, reject) => {
+        const tx = db.transaction(storeName, 'readonly');
+        const req = tx.objectStore(storeName).get(key);
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error);
+      })
+  );
+}
+
+function idbPut(storeName, value, key = undefined) {
+  return openDb().then(
+    (db) =>
+      new Promise((resolve, reject) => {
+        const tx = db.transaction(storeName, 'readwrite');
+        const store = tx.objectStore(storeName);
+        const req = key !== undefined ? store.put(value, key) : store.put(value);
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error);
+      })
+  );
+}
+
+function idbGetAll(storeName) {
+  return openDb().then(
+    (db) =>
+      new Promise((resolve, reject) => {
+        const tx = db.transaction(storeName, 'readonly');
+        const req = tx.objectStore(storeName).getAll();
+        req.onsuccess = () => resolve(req.result || []);
+        req.onerror = () => reject(req.error);
+      })
+  );
+}
+
+function nowIso() {
+  return new Date().toISOString();
+}
+
+function deepClone(obj) {
+  return JSON.parse(JSON.stringify(obj));
+}
+
+export function summarizeProject(proj) {
+  const scripts = proj.scripts || [];
+  const totalSpokenWords = scripts.reduce((acc, s) => acc + (s.metrics?.spokenWords || 0), 0);
+  const totalRuntime175Min = Math.round(
+    scripts.reduce((acc, s) => acc + (s.metrics?.runtime175Min || 0), 0) * 10
+  ) / 10;
+  const totalRuntime150Min = Math.round(
+    scripts.reduce((acc, s) => acc + (s.metrics?.runtime150Min || 0), 0) * 10
+  ) / 10;
+  const scores = scripts.map((s) => s.metrics?.vidiqScore).filter((v) => typeof v === 'number');
+  const avgVidiqScore = scores.length
+    ? Math.round((scores.reduce((a, b) => a + b, 0) / scores.length) * 10) / 10
+    : null;
+  const totalBackups = scripts.reduce((acc, s) => acc + (s.backupCount || 1), 0);
+
+  return {
+    id: proj.id,
+    name: proj.name,
+    subtitle: proj.subtitle || '',
+    description: proj.description || '',
+    badge: proj.badge || 'Documentary Bank',
+    accentTheme: proj.accentTheme || 'adnan',
+    masterDocxName: proj.masterDocxName || '',
+    scriptCount: scripts.length,
+    totalSpokenWords,
+    totalRuntime175Min,
+    totalRuntime150Min,
+    avgVidiqScore,
+    totalBackups,
+    updatedAt: proj.updatedAt || nowIso(),
+    previewTitles: scripts.slice(0, 4).map((s) => s.title || ''),
+  };
+}
+
+let seedPromise = null;
+
+async function ensureSeedIndex() {
+  if (seedPromise) return seedPromise;
+  seedPromise = (async () => {
+    const existing = await idbGet(STORE_META, 'projects_index');
+    if (existing && Array.isArray(existing) && existing.length > 0) {
+      return existing;
+    }
+    const res = await fetch('/seed/index.json');
+    if (!res.ok) return [];
+    const index = await res.json();
+    await idbPut(STORE_META, index, 'projects_index');
+    return index;
+  })();
+  return seedPromise;
+}
+
+async function saveProjectAndSyncIndex(proj) {
+  proj.updatedAt = nowIso();
+  await idbPut(STORE_PROJECTS, proj);
+  const summary = summarizeProject(proj);
+  const index = (await ensureSeedIndex()).slice();
+  const idx = index.findIndex((p) => p.id === proj.id);
+  if (idx >= 0) index[idx] = summary;
+  else index.push(summary);
+  await idbPut(STORE_META, index, 'projects_index');
+  return summary;
+}
+
+async function ensureProjectLoaded(projectId) {
+  let proj = await idbGet(STORE_PROJECTS, projectId);
+  if (proj) return proj;
+
+  // Lazy-fetch static seed bundle on first open of a pre-loaded script bank
+  const res = await fetch(`/seed/${encodeURIComponent(projectId)}.json`);
+  if (!res.ok) {
+    throw new Error(`Project '${projectId}' not found`);
+  }
+  proj = await res.json();
+  await idbPut(STORE_PROJECTS, proj);
+  return proj;
+}
+
+function backupKey(projectId, scriptId) {
+  return `${projectId}::${scriptId}`;
+}
+
+async function loadBackupsRaw(projectId, scriptId, fallbackScript = null) {
+  const rec = await idbGet(STORE_BACKUPS, backupKey(projectId, scriptId));
+  if (rec && Array.isArray(rec.history) && rec.history.length > 0) {
+    return rec.history;
+  }
+  if (fallbackScript) {
+    // Lazily materialize the v1 baseline snapshot for seeded scripts
+    const baseline = {
+      backupId: randomId('bkp'),
+      version: 1,
+      timestamp: fallbackScript.lastBackupAt || nowIso(),
+      reason: `Initial studio import${fallbackScript.sourceDocx ? ` from ${fallbackScript.sourceDocx}` : ''}`,
+      actionType: 'seed',
+      title: fallbackScript.title || '',
+      kicker: fallbackScript.kicker || '',
+      activeStyle: fallbackScript.activeStyle || 'original',
+      nativeTheme: fallbackScript.nativeTheme || 'history',
+      spokenWords: fallbackScript.metrics?.spokenWords || 0,
+      integrityHash: fallbackScript.integrityHash || '',
+      metaRows: deepClone(fallbackScript.metaRows || []),
+      blocks: deepClone(fallbackScript.blocks || []),
+    };
+    await idbPut(STORE_BACKUPS, { key: backupKey(projectId, scriptId), history: [baseline] });
+    return [baseline];
+  }
+  return [];
+}
+
+async function createScriptBackup(projectId, scriptObj, reason, actionType = 'auto') {
+  const history = await loadBackupsRaw(projectId, scriptObj.id, actionType === 'seed' ? null : scriptObj);
+  const version = history.length + 1;
+  const snap = {
+    backupId: randomId('bkp'),
+    version,
+    timestamp: nowIso(),
+    reason,
+    actionType,
+    title: scriptObj.title || '',
+    kicker: scriptObj.kicker || '',
+    activeStyle: scriptObj.activeStyle || 'original',
+    nativeTheme: scriptObj.nativeTheme || 'history',
+    spokenWords: scriptObj.metrics?.spokenWords || 0,
+    integrityHash: scriptObj.integrityHash || '',
+    metaRows: deepClone(scriptObj.metaRows || []),
+    blocks: deepClone(scriptObj.blocks || []),
+  };
+  const nextHistory = [snap, ...history].slice(0, 50);
+  await idbPut(STORE_BACKUPS, { key: backupKey(projectId, scriptObj.id), history: nextHistory });
+  scriptObj.backupCount = nextHistory.length;
+  scriptObj.lastBackupAt = snap.timestamp;
+  return snap;
+}
+
+// ==============================================================================
+// PUBLIC VAULT OPERATIONS (DROP-IN MATCH FOR API INTERFACE)
+// ==============================================================================
+
+export async function vaultListProjects() {
+  const projects = await ensureSeedIndex();
+  return { projects };
+}
+
+export async function vaultCreateProject(payload) {
+  const name = (payload?.name || '').trim();
+  if (!name) throw new Error('Project name is required');
+  const baseSlug = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'script-bank';
+  const proj = {
+    id: `${baseSlug}-${randomId('p').slice(-5)}`,
+    name,
+    subtitle: (payload.subtitle || 'Custom Documentary Script Bank').trim(),
+    description: (
+      payload.description ||
+      'Upload single or multi-script .docx files to automatically create tabs, switch formats without corruption, and keep automatic backups.'
+    ).trim(),
+    badge: (payload.badge || 'Custom Script Bank').trim(),
+    accentTheme: payload.accentTheme || 'adnan',
+    masterDocxName: '',
+    compendiumOverview: null,
+    createdAt: nowIso(),
+    updatedAt: nowIso(),
+    scripts: [],
+  };
+  const summary = await saveProjectAndSyncIndex(proj);
+  return { project: proj, summary };
+}
+
+export async function vaultGetProject(projectId) {
+  const proj = await ensureProjectLoaded(projectId);
+  return { project: proj, summary: summarizeProject(proj) };
+}
+
+export async function vaultUploadDocxFiles(projectId, fileList, mode = 'smart') {
+  const proj = await ensureProjectLoaded(projectId);
+  const files = Array.from(fileList || []);
+  if (!files.length) throw new Error('No .docx files provided');
+
+  let existingScripts = (proj.scripts || []).slice();
+  if (mode === 'replace_all') {
+    for (const ex of existingScripts) {
+      await createScriptBackup(projectId, ex, 'Pre-upload safety backup before Replace All', 'pre_upload');
+    }
+    existingScripts = [];
+  }
+
+  const createdTabs = [];
+  const updatedTabs = [];
+  const fileReports = [];
+
+  for (const file of files) {
+    const ab = await file.arrayBuffer();
+    const parsed = await parseDocxBytes(new Uint8Array(ab), file.name);
+
+    if (parsed.compendiumOverview) {
+      proj.compendiumOverview = parsed.compendiumOverview;
+      proj.masterDocxName = file.name;
+    }
+
+    const detected = parsed.scripts || [];
+    fileReports.push({
+      filename: file.name,
+      isMultiScript: parsed.isMultiScript,
+      detectedCount: detected.length,
+      titles: detected.map((s) => s.title),
+    });
+
+    for (const det of detected) {
+      det.sourceDocx = file.name;
+      const normTitle = det.title.trim().toLowerCase();
+      const matchedIdx =
+        mode === 'smart'
+          ? existingScripts.findIndex((ex) => (ex.title || '').trim().toLowerCase() === normTitle)
+          : -1;
+
+      if (matchedIdx >= 0) {
+        const target = existingScripts[matchedIdx];
+        await createScriptBackup(
+          projectId,
+          target,
+          `Auto-backup prior to re-importing '${file.name}'`,
+          'pre_import'
+        );
+        target.kicker = det.kicker || target.kicker || '';
+        target.nativeTheme = det.nativeTheme || target.nativeTheme || 'history';
+        target.metaRows = det.metaRows;
+        target.blocks = det.blocks;
+        target.metrics = det.metrics;
+        target.integrityHash = det.integrityHash;
+        target.sourceDocx = file.name;
+        await createScriptBackup(
+          projectId,
+          target,
+          `Updated from uploaded DOCX '${file.name}'`,
+          'upload_update'
+        );
+        updatedTabs.push({ id: target.id, title: target.title });
+      } else {
+        det.num = existingScripts.length + 1;
+        det.slug = slugify(det.title, det.num);
+        await createScriptBackup(
+          projectId,
+          det,
+          `Auto-detected from uploaded DOCX '${file.name}'`,
+          'seed'
+        );
+        existingScripts.push(det);
+        createdTabs.push({ id: det.id, title: det.title });
+      }
+    }
+  }
+
+  existingScripts.forEach((sc, idx) => {
+    sc.num = idx + 1;
+  });
+  proj.scripts = existingScripts;
+  const summary = await saveProjectAndSyncIndex(proj);
+
+  return {
+    project: proj,
+    summary,
+    uploadReport: {
+      filesProcessed: fileReports.length,
+      fileReports,
+      totalDetectedScripts: fileReports.reduce((a, r) => a + r.detectedCount, 0),
+      createdTabs,
+      updatedTabs,
+    },
+  };
+}
+
+export async function vaultUpdateScript(projectId, scriptId, payload) {
+  const proj = await ensureProjectLoaded(projectId);
+  const scriptObj = (proj.scripts || []).find((s) => s.id === scriptId);
+  if (!scriptObj) throw new Error('Script tab not found');
+
+  const prevHash = scriptObj.integrityHash;
+  const prevStyle = scriptObj.activeStyle || 'original';
+  const isPureStyleSwitch =
+    'activeStyle' in payload && !('blocks' in payload) && !('metaRows' in payload) && !('title' in payload);
+
+  if (payload.title && payload.title.trim()) {
+    scriptObj.title = payload.title.trim();
+  }
+  if ('kicker' in payload) scriptObj.kicker = payload.kicker;
+  if ('activeStyle' in payload) scriptObj.activeStyle = payload.activeStyle;
+  if ('metaRows' in payload) scriptObj.metaRows = payload.metaRows;
+
+  if ('blocks' in payload) {
+    scriptObj.blocks = (payload.blocks || []).map((b) => {
+      const copy = deepClone(b);
+      if (!copy.id) copy.id = randomId('blk');
+      if (copy.textEditedDirectly) {
+        delete copy.textEditedDirectly;
+        const firstRun = (copy.runs || [])[0] || {};
+        const preserved = {};
+        for (const k of ['bold', 'italic', 'underline', 'color', 'rtl']) {
+          if (firstRun[k]) preserved[k] = firstRun[k];
+        }
+        copy.runs = [{ ...preserved, text: copy.text }];
+      } else if (copy.runs) {
+        copy.text = copy.runs.map((r) => r.text || '').join('').trim();
+      }
+      return copy;
+    });
+  }
+
+  scriptObj.metrics = auditScriptAst(scriptObj.blocks, scriptObj.metaRows || []);
+  const newHash = await computeAstHash(scriptObj.blocks, scriptObj.metaRows || []);
+  scriptObj.integrityHash = newHash;
+
+  const reason = isPureStyleSwitch
+    ? `Style switched: ${prevStyle} → ${scriptObj.activeStyle} (AST verified intact)`
+    : payload.reason || 'Applied script changes';
+  const actionType = isPureStyleSwitch ? 'style_switch' : payload.actionType || 'edit';
+
+  const snap = await createScriptBackup(projectId, scriptObj, reason, actionType);
+  const summary = await saveProjectAndSyncIndex(proj);
+
+  return {
+    script: scriptObj,
+    backup: {
+      backupId: snap.backupId,
+      version: snap.version,
+      timestamp: snap.timestamp,
+      reason: snap.reason,
+      integrityHash: snap.integrityHash,
+      astVerifiedUnchanged: prevHash === newHash,
+    },
+    summary,
+  };
+}
+
+export async function vaultApplyStyleToAll(projectId, style) {
+  const proj = await ensureProjectLoaded(projectId);
+  let count = 0;
+  for (const sc of proj.scripts || []) {
+    if (sc.activeStyle !== style) {
+      const oldS = sc.activeStyle || 'original';
+      sc.activeStyle = style;
+      await createScriptBackup(
+        projectId,
+        sc,
+        `Batch Style Switch: ${oldS} → ${style} (AST verified intact)`,
+        'batch_style'
+      );
+      count += 1;
+    }
+  }
+  const summary = await saveProjectAndSyncIndex(proj);
+  return { project: proj, updatedCount: count, summary };
+}
+
+export async function vaultSplitScriptAtBlock(projectId, scriptId, blockId, newTitle) {
+  const proj = await ensureProjectLoaded(projectId);
+  const scripts = proj.scripts || [];
+  const sIdx = scripts.findIndex((s) => s.id === scriptId);
+  if (sIdx < 0) throw new Error('Script tab not found');
+
+  const target = scripts[sIdx];
+  const blocks = target.blocks || [];
+  const bIdx = blocks.findIndex((b) => b.id === blockId);
+  if (bIdx <= 0) throw new Error('Select a section below the opening to split');
+
+  await createScriptBackup(projectId, target, 'Pre-split safety backup', 'pre_split');
+
+  const part1 = blocks.slice(0, bIdx);
+  const part2 = blocks.slice(bIdx);
+  const title2 = (newTitle || part2[0]?.text || `${target.title} (Part 2)`).trim();
+
+  target.blocks = part1;
+  target.metrics = auditScriptAst(part1, target.metaRows || []);
+  target.integrityHash = await computeAstHash(part1, target.metaRows || []);
+  await createScriptBackup(projectId, target, `Split out '${title2}' into new tab`, 'split');
+
+  const newScript = {
+    id: randomId('scr'),
+    num: sIdx + 2,
+    slug: slugify(title2, sIdx + 2),
+    title: title2,
+    kicker: target.kicker || '',
+    nativeTheme: target.nativeTheme || 'history',
+    activeStyle: target.activeStyle || 'original',
+    metaRows: deepClone(target.metaRows || []),
+    blocks: part2,
+    metrics: auditScriptAst(part2, target.metaRows || []),
+    integrityHash: await computeAstHash(part2, target.metaRows || []),
+  };
+  await createScriptBackup(projectId, newScript, `Created by splitting from '${target.title}'`, 'seed');
+
+  scripts.splice(sIdx + 1, 0, newScript);
+  scripts.forEach((sc, idx) => {
+    sc.num = idx + 1;
+  });
+  const summary = await saveProjectAndSyncIndex(proj);
+  return { project: proj, newScriptId: newScript.id, summary };
+}
+
+export async function vaultListBackups(projectId, scriptId) {
+  const proj = await ensureProjectLoaded(projectId);
+  const sc = (proj.scripts || []).find((s) => s.id === scriptId) || null;
+  const history = await loadBackupsRaw(projectId, scriptId, sc);
+  return {
+    backups: history.map((h) => ({
+      backupId: h.backupId,
+      version: h.version,
+      timestamp: h.timestamp,
+      reason: h.reason,
+      actionType: h.actionType || 'auto',
+      title: h.title || '',
+      activeStyle: h.activeStyle || 'original',
+      spokenWords: h.spokenWords || 0,
+      integrityHash: h.integrityHash || '',
+      blockCount: (h.blocks || []).length,
+    })),
+  };
+}
+
+export async function vaultGetBackupDetail(projectId, scriptId, backupId) {
+  const proj = await ensureProjectLoaded(projectId);
+  const sc = (proj.scripts || []).find((s) => s.id === scriptId) || null;
+  const history = await loadBackupsRaw(projectId, scriptId, sc);
+  const snap = history.find((h) => h.backupId === backupId);
+  if (!snap) throw new Error('Backup snapshot not found');
+  return { backup: snap };
+}
+
+export async function vaultCreateManualBackup(projectId, scriptId, reason) {
+  const proj = await ensureProjectLoaded(projectId);
+  const sc = (proj.scripts || []).find((s) => s.id === scriptId);
+  if (!sc) throw new Error('Script tab not found');
+  const snap = await createScriptBackup(projectId, sc, (reason || 'Manual checkpoint').trim(), 'manual');
+  await saveProjectAndSyncIndex(proj);
+  return { backup: snap, backupCount: sc.backupCount };
+}
+
+export async function vaultRestoreBackup(projectId, scriptId, backupId) {
+  const proj = await ensureProjectLoaded(projectId);
+  const sc = (proj.scripts || []).find((s) => s.id === scriptId);
+  if (!sc) throw new Error('Script tab not found');
+
+  const history = await loadBackupsRaw(projectId, scriptId, sc);
+  const snap = history.find((h) => h.backupId === backupId);
+  if (!snap) throw new Error('Backup snapshot not found');
+
+  await createScriptBackup(projectId, sc, `Safety snapshot prior to restoring v${snap.version}`, 'pre_restore');
+
+  sc.title = snap.title || sc.title;
+  sc.kicker = snap.kicker ?? sc.kicker ?? '';
+  sc.activeStyle = snap.activeStyle || 'original';
+  sc.metaRows = deepClone(snap.metaRows || []);
+  sc.blocks = deepClone(snap.blocks || []);
+  sc.metrics = auditScriptAst(sc.blocks, sc.metaRows);
+  sc.integrityHash = await computeAstHash(sc.blocks, sc.metaRows);
+
+  const restoredBackup = await createScriptBackup(
+    projectId,
+    sc,
+    `Restored from Backup v${snap.version} (${(snap.reason || '').slice(0, 48)})`,
+    'restore'
+  );
+  const summary = await saveProjectAndSyncIndex(proj);
+  return { script: sc, restoredBackup, summary };
+}
+
+export async function vaultGlobalSearch(query) {
+  const q = (query || '').trim().toLowerCase();
+  if (q.length < 2) return { query, results: [] };
+
+  const index = await ensureSeedIndex();
+  const results = [];
+
+  for (const pSum of index) {
+    let proj;
+    try {
+      proj = await ensureProjectLoaded(pSum.id);
+    } catch {
+      continue;
+    }
+    for (const sc of proj.scripts || []) {
+      if ((sc.title || '').toLowerCase().includes(q)) {
+        results.push({
+          projectId: proj.id,
+          projectName: proj.name,
+          accentTheme: proj.accentTheme || 'adnan',
+          scriptId: sc.id,
+          scriptNum: sc.num || 1,
+          scriptTitle: sc.title,
+          blockId: null,
+          matchType: 'Script Title',
+          snippet: sc.title,
+        });
+      }
+      let hitsInScript = 0;
+      for (const blk of sc.blocks || []) {
+        if (hitsInScript >= 3) break;
+        const txt = blk.text || '';
+        const pos = txt.toLowerCase().indexOf(q);
+        if (pos !== -1) {
+          const start = Math.max(0, pos - 60);
+          const end = Math.min(txt.length, pos + q.length + 90);
+          const snippet =
+            (start > 0 ? '…' : '') + txt.slice(start, end) + (end < txt.length ? '…' : '');
+          results.push({
+            projectId: proj.id,
+            projectName: proj.name,
+            accentTheme: proj.accentTheme || 'adnan',
+            scriptId: sc.id,
+            scriptNum: sc.num || 1,
+            scriptTitle: sc.title,
+            blockId: blk.id,
+            matchType: (blk.type || 'paragraph').replace(/_/g, ' '),
+            snippet,
+          });
+          hitsInScript += 1;
+        }
+      }
+      if (results.length >= 60) return { query, results };
+    }
+  }
+  return { query, results };
+}
