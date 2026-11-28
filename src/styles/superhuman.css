@@ -494,23 +494,145 @@ body {
 
 .ws-layout {
   display: grid;
-  grid-template-columns: 280px minmax(0, 1fr) 320px;
+  grid-template-columns: minmax(0, 1fr) 320px;
   min-height: calc(100vh - 64px);
   border-top: 1px solid var(--border-hairline);
 }
 
 .ws-layout.right-collapsed {
-  grid-template-columns: 280px minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
 }
 
-.ws-sidebar {
+/* Collapsible Slide-Out Left Script Sub-Tabs Drawer */
+.ws-drawer-backdrop {
+  position: fixed;
+  inset: 0;
+  top: 64px;
+  z-index: 70;
+  background: rgba(25, 24, 23, 0.28);
+  backdrop-filter: blur(3px);
+  -webkit-backdrop-filter: blur(3px);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.22s ease;
+}
+
+.ws-drawer-backdrop.open {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.ws-scripts-drawer {
+  position: fixed;
+  top: 64px;
+  left: 0;
+  bottom: 0;
+  width: min(352px, 90vw);
+  z-index: 75;
   background: var(--bg-card);
   border-right: 1px solid var(--border-hairline);
   display: flex;
   flex-direction: column;
-  height: calc(100vh - 64px);
-  position: sticky;
-  top: 64px;
+  transform: translateX(-104%);
+  transition: transform 0.26s cubic-bezier(0.22, 1, 0.36, 1);
+  box-shadow: 16px 0 40px rgba(41, 40, 39, 0.12);
+}
+
+.ws-scripts-drawer.open {
+  transform: translateX(0);
+}
+
+/* Subtle Left-Edge Floating Handle to Open Sub-Tabs Anytime While Reading */
+.ws-edge-tab-trigger {
+  position: fixed;
+  left: 0;
+  top: 168px;
+  z-index: 50;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 10px 13px 10px 10px;
+  background: var(--bg-card);
+  color: var(--text-primary);
+  border: 1px solid var(--border-hairline);
+  border-left: none;
+  border-radius: 0 12px 12px 0;
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  box-shadow: 4px 6px 20px rgba(41, 40, 39, 0.06);
+  transition: transform 0.18s ease, background-color 0.18s ease, border-color 0.18s ease;
+}
+
+.ws-edge-tab-trigger:hover {
+  background: var(--bg-lilac);
+  color: var(--text-on-lilac);
+  border-color: var(--border-strong);
+  transform: translateX(3px);
+}
+
+/* Polished Sub-Tab Item Cards inside Left Drawer */
+.ws-subtab-card {
+  width: 100%;
+  text-align: left;
+  display: flex;
+  align-items: flex-start;
+  gap: 11px;
+  padding: 11px 12px;
+  border-radius: 12px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-primary);
+  font-family: inherit;
+  cursor: pointer;
+  position: relative;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.ws-subtab-card:hover {
+  background: var(--bg-canvas);
+  border-color: var(--border-hairline);
+}
+
+.ws-subtab-card.active {
+  background: var(--bg-lilac-soft);
+  border-color: var(--text-link);
+}
+
+.ws-subtab-card.active::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 10px;
+  bottom: 10px;
+  width: 3px;
+  border-radius: 0 3px 3px 0;
+  background: var(--bg-wine);
+}
+
+.ws-subtab-index {
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  background: var(--bg-canvas);
+  border: 1px solid var(--border-hairline);
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  margin-top: 1px;
+  font-variant-numeric: tabular-nums;
+  transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.ws-subtab-card.active .ws-subtab-index {
+  background: var(--bg-wine);
+  border-color: var(--bg-wine);
+  color: #ffffff;
 }
 
 .ws-inspector {
@@ -926,9 +1048,12 @@ body {
 /* Responsive Breakpoints */
 @media (max-width: 1120px) {
   .ws-layout {
-    grid-template-columns: 240px minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr);
   }
   .ws-inspector {
+    display: none;
+  }
+  .ws-edge-tab-trigger {
     display: none;
   }
   .sh-stats-strip {
@@ -946,9 +1071,6 @@ body {
   .ws-layout {
     grid-template-columns: 1fr;
   }
-  .ws-sidebar {
-    display: none;
-  }
   .av-grid-header,
   .av-grid-row {
     grid-template-columns: 1fr;
@@ -961,7 +1083,9 @@ body {
 @media print {
   .sh-announcement-strip,
   .sh-navbar,
-  .ws-sidebar,
+  .ws-scripts-drawer,
+  .ws-drawer-backdrop,
+  .ws-edge-tab-trigger,
   .ws-inspector,
   .ws-top-tabs-bar,
   .ws-toolbar {

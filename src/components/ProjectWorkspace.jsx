@@ -25,6 +25,11 @@ import {
   Mic,
   Type,
   ClipboardList,
+  PanelLeftOpen,
+  PanelLeftClose,
+  ChevronLeft,
+  ChevronRight,
+  X,
 } from 'lucide-react';
 import ScriptRenderer from './ScriptRenderer';
 import TeleprompterModal from './TeleprompterModal';
@@ -103,6 +108,9 @@ export default function ProjectWorkspace({
   );
   const [showAdvancedInSimple, setShowAdvancedInSimple] = useState(false);
 
+  // Left sub-tabs drawer is COLLAPSED by default for wide, distraction-free reading!
+  const [showScriptsDrawer, setShowScriptsDrawer] = useState(false);
+
   const [editMode, setEditMode] = useState(false);
   const [showStyleMenu, setShowStyleMenu] = useState(false);
   const [showOptionsMenu, setShowOptionsMenu] = useState(false);
@@ -133,7 +141,7 @@ export default function ProjectWorkspace({
     localStorage.setItem('scripthouse-ws-mode', workspaceMode);
   }, [workspaceMode]);
 
-  // Close popovers on outside click
+  // Close popovers on outside click & Escape closes scripts drawer
   useEffect(() => {
     const onDocClick = (e) => {
       if (styleMenuRef.current && !styleMenuRef.current.contains(e.target)) {
@@ -143,8 +151,19 @@ export default function ProjectWorkspace({
         setShowOptionsMenu(false);
       }
     };
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') {
+        setShowScriptsDrawer(false);
+        setShowStyleMenu(false);
+        setShowOptionsMenu(false);
+      }
+    };
     document.addEventListener('mousedown', onDocClick);
-    return () => document.removeEventListener('mousedown', onDocClick);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', onDocClick);
+      document.removeEventListener('keydown', onKeyDown);
+    };
   }, []);
 
   useEffect(() => {
@@ -176,6 +195,19 @@ export default function ProjectWorkspace({
     () => scripts.find((s) => s.id === activeScriptId) || scripts[0] || null,
     [scripts, activeScriptId]
   );
+
+  const activeScriptIndex = useMemo(
+    () => (activeScript ? scripts.findIndex((s) => s.id === activeScript.id) : -1),
+    [scripts, activeScript]
+  );
+
+  const goRelativeScript = (delta) => {
+    if (scripts.length <= 1 || activeScriptIndex < 0) return;
+    const nextIdx = (activeScriptIndex + delta + scripts.length) % scripts.length;
+    setActiveScriptId(scripts[nextIdx].id);
+    setHighlightedBlockId(null);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
 
   const currentStyleObj =
     SCRIPT_STYLES.find((s) => s.id === (activeScript?.activeStyle || 'original')) || SCRIPT_STYLES[0];
@@ -268,117 +300,154 @@ export default function ProjectWorkspace({
         </div>
       )}
 
-      <div className={`ws-layout ${isStudio ? '' : 'right-collapsed'}`}>
-        {/* ====================================================================
-            LEFT SIDEBAR: CLEAN SCRIPT TABS LIST
-           ==================================================================== */}
-        <aside className="ws-sidebar">
-          <div style={{ padding: '16px 16px 12px', borderBottom: '1px solid var(--border-hairline)' }}>
+      {/* ====================================================================
+          COLLAPSIBLE LEFT SCRIPT SUB-TABS DRAWER (HIDDEN BY DEFAULT!)
+         ==================================================================== */}
+      <div
+        className={`ws-drawer-backdrop ${showScriptsDrawer ? 'open' : ''}`}
+        onClick={() => setShowScriptsDrawer(false)}
+        aria-hidden={!showScriptsDrawer}
+      />
+
+      <aside
+        className={`ws-scripts-drawer ${showScriptsDrawer ? 'open' : ''}`}
+        aria-label="Project script tabs"
+        aria-hidden={!showScriptsDrawer}
+      >
+        <div
+          style={{
+            padding: '16px 16px 14px',
+            borderBottom: '1px solid var(--border-hairline)',
+            background: 'var(--bg-card-alt)',
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 }}>
             <button
               type="button"
               className="sh-btn-ghost"
-              onClick={onBackToProjects}
-              style={{ padding: '4px 8px', marginLeft: -8, marginBottom: 8, fontSize: 13 }}
+              onClick={() => {
+                setShowScriptsDrawer(false);
+                onBackToProjects();
+              }}
+              style={{ padding: '4px 8px', marginLeft: -8, fontSize: 12.5, color: 'var(--text-secondary)' }}
             >
-              <ArrowLeft size={14} /> All Projects
+              <ArrowLeft size={13} /> All Projects
             </button>
 
+            <button
+              type="button"
+              className="sh-btn-outline"
+              onClick={() => setShowScriptsDrawer(false)}
+              aria-label="Close scripts drawer"
+              style={{ height: 30, padding: '0 9px', gap: 4, fontSize: 12 }}
+            >
+              <X size={13} />
+              <span>Close</span>
+            </button>
+          </div>
+
+          <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 8 }}>
             <h2 className="sh-label-bold" style={{ fontSize: 17, lineHeight: 1.25 }}>
               {project.name}
             </h2>
-            <div className="sh-tabular sh-caption" style={{ marginTop: 4 }}>
-              {scripts.length} {scripts.length === 1 ? 'script' : 'scripts'}
-              {isStudio && (
-                <> • {scripts.reduce((a, s) => a + (s.metrics?.spokenWords || 0), 0).toLocaleString()} words</>
-              )}
-            </div>
-
-            <div style={{ position: 'relative', marginTop: 12 }}>
-              <Search
-                size={13}
-                style={{
-                  position: 'absolute',
-                  left: 10,
-                  top: '50%',
-                  transform: 'translateY(-50%)',
-                  color: 'var(--text-muted)',
-                }}
-              />
-              <input
-                type="text"
-                placeholder="Find a script..."
-                value={tabFilter}
-                onChange={(e) => setTabFilter(e.target.value)}
-                style={{
-                  width: '100%',
-                  padding: '8px 10px 8px 30px',
-                  borderRadius: 8,
-                  border: '1px solid var(--border-hairline)',
-                  background: 'var(--bg-canvas)',
-                  color: 'var(--text-primary)',
-                  fontSize: 13,
-                  fontFamily: 'inherit',
-                }}
-              />
-            </div>
+            <span
+              className="sh-tabular"
+              style={{
+                fontSize: 11.5,
+                fontWeight: 600,
+                padding: '2px 8px',
+                borderRadius: 999,
+                background: 'var(--bg-lilac-soft)',
+                color: 'var(--text-link)',
+                flexShrink: 0,
+              }}
+            >
+              {scripts.length} {scripts.length === 1 ? 'tab' : 'tabs'}
+            </span>
           </div>
 
-          {/* Script Tabs List */}
-          <div style={{ flex: 1, overflowY: 'auto', padding: '10px 10px 16px' }}>
-            {filteredTabs.length === 0 ? (
-              <div className="sh-caption" style={{ padding: 14, textAlign: 'center' }}>
-                No matching scripts.
-              </div>
-            ) : (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-                {filteredTabs.map((sc) => {
-                  const isActive = activeScript?.id === sc.id;
-                  return (
-                    <button
-                      key={sc.id}
-                      type="button"
-                      onClick={() => {
-                        setActiveScriptId(sc.id);
-                        setHighlightedBlockId(null);
-                        window.scrollTo({ top: 0, behavior: 'smooth' });
-                      }}
-                      style={{
-                        textAlign: 'left',
-                        padding: '9px 11px',
-                        borderRadius: 9,
-                        border: isActive
-                          ? '1px solid var(--border-strong)'
-                          : '1px solid transparent',
-                        background: isActive ? 'var(--bg-lilac)' : 'transparent',
-                        color: isActive ? 'var(--text-on-lilac)' : 'var(--text-primary)',
-                        cursor: 'pointer',
-                        transition: 'all 0.14s ease',
-                      }}
-                    >
-                      <div
-                        className="sh-tabular"
-                        style={{
-                          display: 'flex',
-                          justifyContent: 'space-between',
-                          fontSize: 11,
-                          opacity: isActive ? 0.85 : 0.6,
-                          marginBottom: 2,
-                        }}
-                      >
-                        <span style={{ fontWeight: 700 }}>
-                          {String(sc.num).padStart(2, '0')}
-                        </span>
-                        {isStudio && (
-                          <span>
-                            {(sc.metrics?.spokenWords || 0).toLocaleString()}w • {sc.metrics?.runtime175Min}m
-                          </span>
-                        )}
-                      </div>
+          <div style={{ position: 'relative', marginTop: 12 }}>
+            <Search
+              size={14}
+              style={{
+                position: 'absolute',
+                left: 11,
+                top: '50%',
+                transform: 'translateY(-50%)',
+                color: 'var(--text-muted)',
+              }}
+            />
+            <input
+              type="text"
+              placeholder="Filter script tabs by title or #..."
+              value={tabFilter}
+              onChange={(e) => setTabFilter(e.target.value)}
+              style={{
+                width: '100%',
+                padding: '8px 30px 8px 32px',
+                borderRadius: 10,
+                border: '1px solid var(--border-hairline)',
+                background: 'var(--bg-card)',
+                color: 'var(--text-primary)',
+                fontSize: 13,
+                fontFamily: 'inherit',
+              }}
+            />
+            {tabFilter && (
+              <button
+                type="button"
+                aria-label="Clear filter"
+                onClick={() => setTabFilter('')}
+                style={{
+                  position: 'absolute',
+                  right: 8,
+                  top: '50%',
+                  transform: 'translateY(-50%)',
+                  background: 'none',
+                  border: 'none',
+                  color: 'var(--text-muted)',
+                  cursor: 'pointer',
+                  padding: 2,
+                }}
+              >
+                <X size={13} />
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* Polished Script Sub-Tabs List */}
+        <div style={{ flex: 1, overflowY: 'auto', padding: '10px 10px 18px' }}>
+          {filteredTabs.length === 0 ? (
+            <div className="sh-caption" style={{ padding: 20, textAlign: 'center' }}>
+              No scripts match &ldquo;{tabFilter}&rdquo;.
+            </div>
+          ) : (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+              {filteredTabs.map((sc) => {
+                const isActive = activeScript?.id === sc.id;
+                return (
+                  <button
+                    key={sc.id}
+                    type="button"
+                    className={`ws-subtab-card ${isActive ? 'active' : ''}`}
+                    onClick={() => {
+                      setActiveScriptId(sc.id);
+                      setHighlightedBlockId(null);
+                      setShowScriptsDrawer(false);
+                      window.scrollTo({ top: 0, behavior: 'smooth' });
+                    }}
+                  >
+                    <span className="ws-subtab-index">
+                      {String(sc.num).padStart(2, '0')}
+                    </span>
+                    <div style={{ flex: 1, minWidth: 0 }}>
                       <div
                         style={{
                           fontSize: 13.5,
-                          fontWeight: isActive ? 650 : 470,
-                          lineHeight: 1.35,
+                          fontWeight: isActive ? 650 : 500,
+                          lineHeight: 1.38,
+                          color: 'var(--text-primary)',
                           display: '-webkit-box',
                           WebkitLineClamp: 2,
                           WebkitBoxOrient: 'vertical',
@@ -387,31 +456,82 @@ export default function ProjectWorkspace({
                       >
                         {sc.title}
                       </div>
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-          </div>
+                      <div
+                        className="sh-tabular"
+                        style={{
+                          fontSize: 11.5,
+                          color: 'var(--text-secondary)',
+                          marginTop: 4,
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: 8,
+                        }}
+                      >
+                        <span>{(sc.metrics?.spokenWords || 0).toLocaleString()} words</span>
+                        <span>•</span>
+                        <span>{sc.metrics?.runtime175Min || 0} min</span>
+                      </div>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </div>
 
-          {/* Quiet Sidebar Footer Upload Button */}
-          <div style={{ padding: 12, borderTop: '1px solid var(--border-hairline)' }}>
-            <button
-              type="button"
-              className="sh-btn-wine sh-btn-wine-sm"
-              style={{ width: '100%' }}
-              onClick={onOpenUploadModal}
-            >
-              <Upload size={14} /> Upload .DOCX Files
-            </button>
-          </div>
-        </aside>
+        {/* Drawer Sticky Footer Upload CTA */}
+        <div
+          style={{
+            padding: '12px 14px',
+            borderTop: '1px solid var(--border-hairline)',
+            background: 'var(--bg-card-alt)',
+          }}
+        >
+          <button
+            type="button"
+            className="sh-btn-wine sh-btn-wine-sm"
+            style={{ width: '100%' }}
+            onClick={() => {
+              setShowScriptsDrawer(false);
+              onOpenUploadModal();
+            }}
+          >
+            <Upload size={14} /> Upload .DOCX Files
+          </button>
+        </div>
+      </aside>
 
+      {/* Whisper-Quiet Floating Left-Edge Pull Tab (Only when drawer is closed) */}
+      {!showScriptsDrawer && scripts.length > 0 && (
+        <button
+          type="button"
+          className="ws-edge-tab-trigger"
+          onClick={() => setShowScriptsDrawer(true)}
+          title="Open script sub-tabs drawer"
+        >
+          <PanelLeftOpen size={15} />
+          <span>Scripts</span>
+          <span
+            className="sh-tabular"
+            style={{
+              fontSize: 11,
+              padding: '1px 6px',
+              borderRadius: 999,
+              background: 'var(--bg-lilac-soft)',
+              color: 'var(--text-link)',
+            }}
+          >
+            {scripts.length}
+          </span>
+        </button>
+      )}
+
+      <div className={`ws-layout ${isStudio ? '' : 'right-collapsed'}`}>
         {/* ====================================================================
-            CENTER STAGE: SIMPLE MODE (CALM) OR STUDIO MODE (FULL DECK)
+            CENTER STAGE: WIDE DISTRACTION-FREE READING CANVAS
            ==================================================================== */}
         <main style={{ minWidth: 0, background: 'var(--bg-canvas)' }}>
-          {/* Horizontal Quick-Tabs Strip — ONLY visible in Studio Mode to avoid duplicating sidebar */}
+          {/* Horizontal Quick-Tabs Strip — ONLY visible in Studio Mode */}
           {isStudio && scripts.length > 0 && (
             <div className="ws-top-tabs-bar">
               {scripts.map((sc) => {
@@ -452,8 +572,59 @@ export default function ProjectWorkspace({
                 flexWrap: 'wrap',
               }}
             >
-              {/* Left: Descriptive Script Style Dropdown + Simple/Studio Mode Segmented Toggle */}
+              {/* Left: Open Sub-Tabs Drawer Button + Quick Prev/Next + Format Picker + Mode Switcher */}
               <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                  <button
+                    type="button"
+                    className={showScriptsDrawer ? 'sh-btn-lilac' : 'sh-btn-outline'}
+                    onClick={() => setShowScriptsDrawer((v) => !v)}
+                    style={{ height: 36, padding: '0 12px', gap: 7, fontWeight: 600 }}
+                    title="Open or close the list of scripts in this project"
+                  >
+                    {showScriptsDrawer ? <PanelLeftClose size={15} /> : <PanelLeftOpen size={15} />}
+                    <span>Scripts</span>
+                    <span
+                      className="sh-tabular"
+                      style={{
+                        fontSize: 11.5,
+                        padding: '1px 7px',
+                        borderRadius: 999,
+                        background: showScriptsDrawer ? 'rgba(255,255,255,0.55)' : 'var(--bg-canvas)',
+                        border: '1px solid var(--border-hairline)',
+                        color: showScriptsDrawer ? '#292827' : 'var(--text-secondary)',
+                      }}
+                    >
+                      {String(activeScript.num || 1).padStart(2, '0')}/{scripts.length}
+                    </span>
+                  </button>
+
+                  {scripts.length > 1 && (
+                    <div style={{ display: 'inline-flex', alignItems: 'center', gap: 2 }}>
+                      <button
+                        type="button"
+                        className="sh-btn-outline"
+                        onClick={() => goRelativeScript(-1)}
+                        aria-label="Previous script"
+                        title="Previous script"
+                        style={{ height: 36, width: 32, padding: 0 }}
+                      >
+                        <ChevronLeft size={15} />
+                      </button>
+                      <button
+                        type="button"
+                        className="sh-btn-outline"
+                        onClick={() => goRelativeScript(1)}
+                        aria-label="Next script"
+                        title="Next script"
+                        style={{ height: 36, width: 32, padding: 0 }}
+                      >
+                        <ChevronRight size={15} />
+                      </button>
+                    </div>
+                  )}
+                </div>
+
                 {/* Friendly Style Picker Dropdown (Shows clear descriptions for every style!) */}
                 <div ref={styleMenuRef} style={{ position: 'relative' }}>
                   <button
