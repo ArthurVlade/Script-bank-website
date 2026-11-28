@@ -1033,17 +1033,26 @@ body {
   transform: scaleX(-1);
 }
 
-.teleprompter-eye-guide {
+.teleprompter-eye-markers {
   position: fixed;
   top: 36%;
   left: 0;
   right: 0;
-  height: 76px;
-  border-top: 1px solid rgba(212, 199, 255, 0.35);
-  border-bottom: 1px solid rgba(212, 199, 255, 0.35);
-  background: rgba(212, 199, 255, 0.04);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 2.5vw;
   pointer-events: none;
   z-index: 155;
+  transform: translateY(-50%);
+}
+
+.teleprompter-chevron-left,
+.teleprompter-chevron-right {
+  font-size: 28px;
+  line-height: 1;
+  color: #d4c7ff;
+  opacity: 0.9;
 }
 
 /* Responsive Breakpoints */
