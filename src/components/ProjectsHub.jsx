@@ -156,6 +156,7 @@ export default function ProjectsHub({
                       {proj.badge}
                     </span>
                     <span className="sh-tabular sh-caption">
+                      {proj.seriesCount > 1 ? `${proj.seriesCount} series • ` : ''}
                       {proj.scriptCount} {proj.scriptCount === 1 ? 'script' : 'scripts'}
                     </span>
                   </div>

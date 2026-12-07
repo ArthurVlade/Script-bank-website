@@ -52,6 +52,7 @@ export function encodeSharePayload(project, script) {
       num: script.num || 1,
       slug: script.slug || script.id,
       title: script.title || 'Untitled Script',
+      series: script.series || '',
       kicker: script.kicker || '',
       nativeTheme: script.nativeTheme || 'history',
       activeStyle: script.activeStyle || 'original',

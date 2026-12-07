@@ -34,6 +34,9 @@ import {
   RotateCcw,
   X,
   Link2,
+  Folder,
+  FolderOpen,
+  Layers,
 } from 'lucide-react';
 import ScriptRenderer from './ScriptRenderer';
 import TeleprompterModal from './TeleprompterModal';
@@ -52,6 +55,7 @@ import {
   buildScriptPath,
   encodeSharePayload,
 } from '../lib/router';
+import { getScriptSeries, groupScriptsBySeries } from '../lib/seriesGrouping';
 
 export const SCRIPT_STYLES = [
   {
@@ -208,9 +212,58 @@ export default function ProjectWorkspace({
     [scripts, activeScriptId]
   );
 
+  const seriesGroups = useMemo(() => groupScriptsBySeries(scripts), [scripts]);
+
+  const orderedScripts = useMemo(
+    () => seriesGroups.flatMap((g) => g.scripts),
+    [seriesGroups]
+  );
+
+  const activeSeriesName = useMemo(
+    () => (activeScript ? getScriptSeries(activeScript) : ''),
+    [activeScript]
+  );
+  const activeSeriesKey = activeSeriesName.toLowerCase();
+
+  const activeSeriesGroup = useMemo(
+    () => seriesGroups.find((g) => g.key === activeSeriesKey) || seriesGroups[0] || null,
+    [seriesGroups, activeSeriesKey]
+  );
+
+  const [expandedSeries, setExpandedSeries] = useState({});
+
+  // Auto-expand the active script's series whenever the project or active script changes
+  useEffect(() => {
+    if (!activeSeriesKey) return;
+    setExpandedSeries((prev) => {
+      if (seriesGroups.length <= 1) {
+        return { [activeSeriesKey]: true };
+      }
+      if (prev[activeSeriesKey]) return prev;
+      return { ...prev, [activeSeriesKey]: true };
+    });
+  }, [project?.id, activeSeriesKey, seriesGroups.length]);
+
+  const toggleSeriesGroup = (seriesKey) => {
+    setExpandedSeries((prev) => ({ ...prev, [seriesKey]: !prev[seriesKey] }));
+  };
+
+  const allSeriesExpanded =
+    seriesGroups.length > 0 && seriesGroups.every((g) => Boolean(expandedSeries[g.key]));
+
+  const toggleAllSeries = () => {
+    if (allSeriesExpanded) {
+      setExpandedSeries(activeSeriesKey ? { [activeSeriesKey]: true } : {});
+    } else {
+      const next = {};
+      for (const g of seriesGroups) next[g.key] = true;
+      setExpandedSeries(next);
+    }
+  };
+
   const activeScriptIndex = useMemo(
-    () => (activeScript ? scripts.findIndex((s) => s.id === activeScript.id) : -1),
-    [scripts, activeScript]
+    () => (activeScript ? orderedScripts.findIndex((s) => s.id === activeScript.id) : -1),
+    [orderedScripts, activeScript]
   );
 
   const selectScript = (
@@ -226,9 +279,9 @@ export default function ProjectWorkspace({
   };
 
   const goRelativeScript = (delta) => {
-    if (scripts.length <= 1 || activeScriptIndex < 0) return;
-    const nextIdx = (activeScriptIndex + delta + scripts.length) % scripts.length;
-    selectScript(scripts[nextIdx], { scrollTop: true });
+    if (orderedScripts.length <= 1 || activeScriptIndex < 0) return;
+    const nextIdx = (activeScriptIndex + delta + orderedScripts.length) % orderedScripts.length;
+    selectScript(orderedScripts[nextIdx], { scrollTop: true });
   };
 
   const handleCopyClientLink = async (scriptToShare = activeScript) => {
@@ -292,16 +345,27 @@ export default function ProjectWorkspace({
   const currentStyleObj =
     SCRIPT_STYLES.find((s) => s.id === (activeScript?.activeStyle || 'original')) || SCRIPT_STYLES[0];
 
-  const filteredTabs = useMemo(() => {
-    if (!tabFilter.trim()) return scripts;
-    const q = tabFilter.toLowerCase();
-    return scripts.filter(
-      (s) =>
-        s.title.toLowerCase().includes(q) ||
-        String(s.num).padStart(2, '0').includes(q) ||
-        (s.metrics?.category || '').toLowerCase().includes(q)
-    );
-  }, [scripts, tabFilter]);
+  const filteredSeriesGroups = useMemo(() => {
+    const q = tabFilter.trim().toLowerCase();
+    if (!q) return seriesGroups;
+    const out = [];
+    for (const grp of seriesGroups) {
+      if (grp.name.toLowerCase().includes(q)) {
+        out.push(grp);
+        continue;
+      }
+      const matched = grp.scripts.filter(
+        (s) =>
+          s.title.toLowerCase().includes(q) ||
+          String(s.num).padStart(2, '0').includes(q) ||
+          (s.metrics?.category || '').toLowerCase().includes(q)
+      );
+      if (matched.length > 0) {
+        out.push({ ...grp, scripts: matched });
+      }
+    }
+    return out;
+  }, [seriesGroups, tabFilter]);
 
   const handleStyleChange = async (newStyle) => {
     if (!activeScript || activeScript.activeStyle === newStyle) return;
@@ -458,7 +522,8 @@ export default function ProjectWorkspace({
                 flexShrink: 0,
               }}
             >
-              {scripts.length} {scripts.length === 1 ? 'tab' : 'tabs'}
+              {seriesGroups.length > 1 ? `${seriesGroups.length} series • ` : ''}
+              {scripts.length} {scripts.length === 1 ? 'script' : 'scripts'}
             </span>
           </div>
 
@@ -475,7 +540,7 @@ export default function ProjectWorkspace({
             />
             <input
               type="text"
-              placeholder="Filter script tabs by title or #..."
+              placeholder="Filter by series, title, or #..."
               value={tabFilter}
               onChange={(e) => setTabFilter(e.target.value)}
               style={{
@@ -510,67 +575,145 @@ export default function ProjectWorkspace({
               </button>
             )}
           </div>
+
+          {seriesGroups.length > 1 && !tabFilter.trim() && (
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                marginTop: 10,
+                fontSize: 11.5,
+                color: 'var(--text-secondary)',
+              }}
+            >
+              <span>Grouped by series</span>
+              <button
+                type="button"
+                onClick={toggleAllSeries}
+                style={{
+                  background: 'none',
+                  border: 'none',
+                  padding: '2px 4px',
+                  color: 'var(--text-link)',
+                  fontSize: 11.5,
+                  fontWeight: 600,
+                  cursor: 'pointer',
+                  fontFamily: 'inherit',
+                }}
+              >
+                {allSeriesExpanded ? 'Collapse others' : 'Expand all'}
+              </button>
+            </div>
+          )}
         </div>
 
-        {/* Polished Script Sub-Tabs List */}
+        {/* Collapsible Series Parent Tabs → Indented Script Sub-Tabs */}
         <div style={{ flex: 1, overflowY: 'auto', padding: '10px 10px 18px' }}>
-          {filteredTabs.length === 0 ? (
+          {filteredSeriesGroups.length === 0 ? (
             <div className="sh-caption" style={{ padding: 20, textAlign: 'center' }}>
-              No scripts match &ldquo;{tabFilter}&rdquo;.
+              No series or scripts match &ldquo;{tabFilter}&rdquo;.
             </div>
           ) : (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
-              {filteredTabs.map((sc) => {
-                const isActive = activeScript?.id === sc.id;
-                const scriptHref = buildScriptPath(project.id, sc);
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+              {filteredSeriesGroups.map((grp) => {
+                const isFiltering = Boolean(tabFilter.trim());
+                const isOpen =
+                  isFiltering || seriesGroups.length === 1 || Boolean(expandedSeries[grp.key]);
+                const hasActive = grp.scripts.some((s) => s.id === activeScript?.id);
+
                 return (
-                  <a
-                    key={sc.id}
-                    href={scriptHref}
-                    className={`ws-subtab-card ${isActive ? 'active' : ''}`}
-                    style={{ textDecoration: 'none', boxSizing: 'border-box' }}
-                    onClick={(e) => {
-                      if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey && e.button === 0) {
-                        e.preventDefault();
-                        selectScript(sc, { closeDrawer: true, scrollTop: true });
-                      }
-                    }}
-                  >
-                    <span className="ws-subtab-index">
-                      {String(sc.num).padStart(2, '0')}
-                    </span>
-                    <div style={{ flex: 1, minWidth: 0 }}>
-                      <div
-                        style={{
-                          fontSize: 13.5,
-                          fontWeight: isActive ? 650 : 500,
-                          lineHeight: 1.38,
-                          color: 'var(--text-primary)',
-                          display: '-webkit-box',
-                          WebkitLineClamp: 2,
-                          WebkitBoxOrient: 'vertical',
-                          overflow: 'hidden',
-                        }}
-                      >
-                        {sc.title}
+                  <div key={grp.key} className="ws-series-group">
+                    <button
+                      type="button"
+                      className={`ws-series-header ${hasActive ? 'has-active' : ''}`}
+                      onClick={() => toggleSeriesGroup(grp.key)}
+                      aria-expanded={isOpen}
+                    >
+                      {isOpen ? (
+                        <ChevronDown size={14} style={{ color: 'var(--text-secondary)', flexShrink: 0 }} />
+                      ) : (
+                        <ChevronRight size={14} style={{ color: 'var(--text-secondary)', flexShrink: 0 }} />
+                      )}
+                      {isOpen ? (
+                        <FolderOpen
+                          size={14}
+                          style={{
+                            color: hasActive ? 'var(--bg-wine)' : 'var(--text-link)',
+                            flexShrink: 0,
+                          }}
+                        />
+                      ) : (
+                        <Folder
+                          size={14}
+                          style={{
+                            color: hasActive ? 'var(--bg-wine)' : 'var(--text-secondary)',
+                            flexShrink: 0,
+                          }}
+                        />
+                      )}
+                      <span className="ws-series-title">{grp.name}</span>
+                      <span className="ws-series-count">{grp.scripts.length}</span>
+                    </button>
+
+                    {isOpen && (
+                      <div className="ws-series-subtabs">
+                        {grp.scripts.map((sc) => {
+                          const isActive = activeScript?.id === sc.id;
+                          const scriptHref = buildScriptPath(project.id, sc);
+                          return (
+                            <a
+                              key={sc.id}
+                              href={scriptHref}
+                              className={`ws-subtab-card ${isActive ? 'active' : ''}`}
+                              style={{ textDecoration: 'none', boxSizing: 'border-box' }}
+                              onClick={(e) => {
+                                if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey && e.button === 0) {
+                                  e.preventDefault();
+                                  selectScript(sc, { closeDrawer: true, scrollTop: true });
+                                }
+                              }}
+                            >
+                              <span className="ws-subtab-index">
+                                {String(sc.num).padStart(2, '0')}
+                              </span>
+                              <div style={{ flex: 1, minWidth: 0 }}>
+                                <div
+                                  style={{
+                                    fontSize: 13,
+                                    fontWeight: isActive ? 650 : 500,
+                                    lineHeight: 1.36,
+                                    color: 'var(--text-primary)',
+                                    display: '-webkit-box',
+                                    WebkitLineClamp: 2,
+                                    WebkitBoxOrient: 'vertical',
+                                    overflow: 'hidden',
+                                  }}
+                                >
+                                  {sc.title}
+                                </div>
+                                <div
+                                  className="sh-tabular"
+                                  style={{
+                                    fontSize: 11,
+                                    color: 'var(--text-secondary)',
+                                    marginTop: 3,
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    gap: 6,
+                                  }}
+                                >
+                                  <span>{(sc.metrics?.spokenWords || 0).toLocaleString()} words</span>
+                                  <span>•</span>
+                                  <span>{sc.metrics?.runtime175Min || 0} min</span>
+                                </div>
+                              </div>
+                            </a>
+                          );
+                        })}
                       </div>
-                      <div
-                        className="sh-tabular"
-                        style={{
-                          fontSize: 11.5,
-                          color: 'var(--text-secondary)',
-                          marginTop: 4,
-                          display: 'flex',
-                          alignItems: 'center',
-                          gap: 8,
-                        }}
-                      >
-                        <span>{(sc.metrics?.spokenWords || 0).toLocaleString()} words</span>
-                        <span>•</span>
-                        <span>{sc.metrics?.runtime175Min || 0} min</span>
-                      </div>
-                    </div>
-                  </a>
+                    )}
+                  </div>
                 );
               })}
             </div>
@@ -605,10 +748,10 @@ export default function ProjectWorkspace({
           type="button"
           className="ws-edge-tab-trigger"
           onClick={() => setShowScriptsDrawer(true)}
-          title="Open script sub-tabs drawer"
+          title="Open series & script sub-tabs drawer"
         >
           <PanelLeftOpen size={15} />
-          <span>Scripts</span>
+          <span>{seriesGroups.length > 1 ? 'Series' : 'Scripts'}</span>
           <span
             className="sh-tabular"
             style={{
@@ -619,7 +762,7 @@ export default function ProjectWorkspace({
               color: 'var(--text-link)',
             }}
           >
-            {scripts.length}
+            {seriesGroups.length > 1 ? seriesGroups.length : scripts.length}
           </span>
         </button>
       )}
@@ -629,34 +772,63 @@ export default function ProjectWorkspace({
             CENTER STAGE: WIDE DISTRACTION-FREE READING CANVAS
            ==================================================================== */}
         <main style={{ minWidth: 0, background: 'var(--bg-canvas)' }}>
-          {/* Horizontal Quick-Tabs Strip — ONLY visible in Studio Mode */}
+          {/* 2-Level Series Parent Tabs + Sub-Tabs Strip — ONLY visible in Studio Mode */}
           {isStudio && scripts.length > 0 && (
-            <div className="ws-top-tabs-bar">
-              {scripts.map((sc) => {
-                const isActive = activeScript?.id === sc.id;
-                const scriptHref = buildScriptPath(project.id, sc);
-                return (
-                  <a
-                    key={sc.id}
-                    href={scriptHref}
-                    className={`ws-script-tab-pill ${isActive ? 'active' : ''}`}
-                    style={{ textDecoration: 'none' }}
-                    onClick={(e) => {
-                      if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey && e.button === 0) {
-                        e.preventDefault();
-                        selectScript(sc, { scrollTop: false });
-                      }
-                    }}
-                    title={sc.title}
-                  >
-                    <span className="sh-tabular" style={{ opacity: 0.7 }}>
-                      {String(sc.num).padStart(2, '0')}
-                    </span>
-                    <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{sc.title}</span>
-                  </a>
-                );
-              })}
-            </div>
+            <>
+              {seriesGroups.length > 1 && (
+                <div className="ws-series-tabs-bar" role="tablist" aria-label="Script series">
+                  {seriesGroups.map((grp) => {
+                    const isSeriesActive = activeSeriesGroup?.key === grp.key;
+                    return (
+                      <button
+                        key={grp.key}
+                        type="button"
+                        role="tab"
+                        aria-selected={isSeriesActive}
+                        className={`ws-series-pill ${isSeriesActive ? 'active' : ''}`}
+                        onClick={() => {
+                          if (!isSeriesActive && grp.scripts[0]) {
+                            selectScript(grp.scripts[0], { scrollTop: false });
+                          }
+                        }}
+                        title={`${grp.name} (${grp.scripts.length} ${grp.scripts.length === 1 ? 'script' : 'scripts'})`}
+                      >
+                        {isSeriesActive ? <FolderOpen size={13} /> : <Folder size={13} />}
+                        <span>{grp.name}</span>
+                        <span className="ws-series-pill-count">{grp.scripts.length}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
+              <div className="ws-top-tabs-bar">
+                {(activeSeriesGroup?.scripts || scripts).map((sc) => {
+                  const isActive = activeScript?.id === sc.id;
+                  const scriptHref = buildScriptPath(project.id, sc);
+                  return (
+                    <a
+                      key={sc.id}
+                      href={scriptHref}
+                      className={`ws-script-tab-pill ${isActive ? 'active' : ''}`}
+                      style={{ textDecoration: 'none' }}
+                      onClick={(e) => {
+                        if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey && e.button === 0) {
+                          e.preventDefault();
+                          selectScript(sc, { scrollTop: false });
+                        }
+                      }}
+                      title={sc.title}
+                    >
+                      <span className="sh-tabular" style={{ opacity: 0.7 }}>
+                        {String(sc.num).padStart(2, '0')}
+                      </span>
+                      <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{sc.title}</span>
+                    </a>
+                  );
+                })}
+              </div>
+            </>
           )}
 
           {/* Clean Progressive-Disclosure Workspace Action Bar */}
@@ -685,7 +857,7 @@ export default function ProjectWorkspace({
                     title="Open or close the list of scripts in this project"
                   >
                     {showScriptsDrawer ? <PanelLeftClose size={15} /> : <PanelLeftOpen size={15} />}
-                    <span>Scripts</span>
+                    <span>Series &amp; Scripts</span>
                     <span
                       className="sh-tabular"
                       style={{
@@ -700,6 +872,31 @@ export default function ProjectWorkspace({
                       {String(activeScript.num || 1).padStart(2, '0')}/{scripts.length}
                     </span>
                   </button>
+
+                  {seriesGroups.length > 1 && activeSeriesName && (
+                    <button
+                      type="button"
+                      className="sh-btn-ghost"
+                      onClick={() => setShowScriptsDrawer(true)}
+                      title={`Active Series: ${activeSeriesName} — click to browse all ${seriesGroups.length} series`}
+                      style={{
+                        height: 34,
+                        padding: '0 10px',
+                        gap: 6,
+                        fontSize: 12.5,
+                        fontWeight: 600,
+                        color: 'var(--text-link)',
+                        background: 'var(--bg-lilac-soft)',
+                        borderRadius: 999,
+                        maxWidth: 260,
+                      }}
+                    >
+                      <Layers size={13} style={{ flexShrink: 0 }} />
+                      <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                        {activeSeriesName}
+                      </span>
+                    </button>
+                  )}
 
                   {scripts.length > 1 && (
                     <div style={{ display: 'inline-flex', alignItems: 'center', gap: 2 }}>

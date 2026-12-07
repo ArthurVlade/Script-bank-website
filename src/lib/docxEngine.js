@@ -808,7 +808,7 @@ export function auditScriptAst(blocks = [], metaRows = []) {
     if (kl.includes('score') || kl.includes('vidiq')) {
       const m = String(v).match(/\b(\d{2,3})\b/);
       if (m) vidiqScore = parseInt(m[1], 10);
-    } else if (kl.includes('episode') || kl.includes('case #') || kl.includes('category')) {
+    } else if (kl.includes('series') || kl.includes('episode') || kl.includes('case #') || kl.includes('category')) {
       const parts = String(v).split(/\s*[—\-]\s*/);
       category = parts.length > 1 ? parts.slice(1).join(' - ').trim() : String(v).trim();
     }
@@ -914,6 +914,7 @@ async function finalizeScriptSegment(segNodes, index, fallbackTitle) {
     num: index,
     slug: slugify(title, index),
     title,
+    series: metrics.category || '',
     kicker,
     nativeTheme,
     activeStyle: 'original',

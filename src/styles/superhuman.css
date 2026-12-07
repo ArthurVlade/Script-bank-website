@@ -636,6 +636,148 @@ body {
   color: #ffffff;
 }
 
+/* Google Docs–style Collapsible Series Parent Tabs & Indented Sub-Tabs */
+.ws-series-group {
+  display: flex;
+  flex-direction: column;
+  margin-bottom: 4px;
+}
+
+.ws-series-header {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 10px;
+  border-radius: 10px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-primary);
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 650;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.ws-series-header:hover {
+  background: var(--bg-canvas);
+  border-color: var(--border-hairline);
+}
+
+.ws-series-header.has-active {
+  background: var(--bg-card-alt);
+  border-color: var(--border-hairline);
+}
+
+.ws-series-title {
+  flex: 1;
+  min-width: 0;
+  line-height: 1.3;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+
+.ws-series-count {
+  font-size: 11px;
+  font-weight: 650;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--bg-canvas);
+  border: 1px solid var(--border-hairline);
+  color: var(--text-secondary);
+  flex-shrink: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.ws-series-header.has-active .ws-series-count {
+  background: var(--bg-lilac-soft);
+  border-color: var(--text-link);
+  color: var(--text-link);
+}
+
+.ws-series-subtabs {
+  margin: 4px 0 6px 15px;
+  padding-left: 10px;
+  border-left: 2px solid var(--border-hairline);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.ws-series-subtabs .ws-subtab-card {
+  padding: 8px 10px;
+  gap: 9px;
+  border-radius: 10px;
+}
+
+.ws-series-subtabs .ws-subtab-index {
+  width: 26px;
+  height: 26px;
+  font-size: 11px;
+  border-radius: 7px;
+}
+
+/* Studio Mode 2-Row Series Parent Tabs + Sub-Tabs Bar */
+.ws-series-tabs-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 20px;
+  background: var(--bg-card-alt);
+  border-bottom: 1px solid var(--border-hairline);
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+
+.ws-series-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-secondary);
+  border: 1px solid transparent;
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 550;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all 0.15s ease;
+}
+
+.ws-series-pill:hover {
+  color: var(--text-primary);
+  background: var(--bg-card);
+  border-color: var(--border-hairline);
+}
+
+.ws-series-pill.active {
+  background: var(--bg-wine);
+  color: #ffffff;
+  border-color: var(--bg-wine);
+  font-weight: 600;
+}
+
+.ws-series-pill-count {
+  font-size: 11px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--bg-canvas);
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.ws-series-pill.active .ws-series-pill-count {
+  background: rgba(255, 255, 255, 0.2);
+  color: #ffffff;
+}
+
 .ws-inspector {
   background: var(--bg-card);
   border-left: 1px solid var(--border-hairline);

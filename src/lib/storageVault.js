@@ -12,6 +12,7 @@ import {
   randomId,
   slugify,
 } from './docxEngine';
+import { groupScriptsBySeries } from './seriesGrouping';
 
 const DB_NAME = 'scripthouse_vault_v1';
 const DB_VERSION = 1;
@@ -106,6 +107,7 @@ export function summarizeProject(proj) {
     accentTheme: proj.accentTheme || 'adnan',
     masterDocxName: proj.masterDocxName || '',
     scriptCount: scripts.length,
+    seriesCount: groupScriptsBySeries(scripts).length,
     totalSpokenWords,
     totalRuntime175Min,
     totalRuntime150Min,
@@ -159,6 +161,28 @@ async function ensureSeedIndex() {
   seedPromise = (async () => {
     const existing = await idbGet(STORE_META, 'projects_index');
     if (existing && Array.isArray(existing) && existing.length > 0) {
+      // Softly hydrate seriesCount from /seed/index.json for returning visitors without overwriting edits
+      if (existing.some((p) => typeof p.seriesCount !== 'number')) {
+        try {
+          const res = await fetch('/seed/index.json');
+          const ct = (res.headers.get('content-type') || '').toLowerCase();
+          if (res.ok && ct.includes('application/json')) {
+            const fresh = await res.json();
+            const byId = new Map(fresh.map((f) => [f.id, f]));
+            let changed = false;
+            for (const item of existing) {
+              const seedItem = byId.get(item.id);
+              if (seedItem && typeof seedItem.seriesCount === 'number' && typeof item.seriesCount !== 'number') {
+                item.seriesCount = seedItem.seriesCount;
+                changed = true;
+              }
+            }
+            if (changed) await idbPut(STORE_META, existing, 'projects_index');
+          }
+        } catch {
+          // Ignore network fallback if offline
+        }
+      }
       return existing;
     }
     const res = await fetch('/seed/index.json');
@@ -185,7 +209,31 @@ async function saveProjectAndSyncIndex(proj) {
 
 async function ensureProjectLoaded(projectId) {
   let proj = await idbGet(STORE_PROJECTS, projectId);
-  if (proj) return proj;
+  if (proj) {
+    // Non-destructively hydrate missing `series` tags from static seed bundle for cached browsers
+    const missingSeries = (proj.scripts || []).some((s) => !s.series);
+    if (missingSeries) {
+      const seeded = await fetchStaticSeedProject(projectId);
+      if (seeded && Array.isArray(seeded.scripts)) {
+        const byId = new Map(seeded.scripts.map((s) => [s.id, s]));
+        const bySlug = new Map(seeded.scripts.map((s) => [s.slug, s]));
+        let hydrated = false;
+        for (const sc of proj.scripts || []) {
+          if (!sc.series) {
+            const match = byId.get(sc.id) || (sc.slug ? bySlug.get(sc.slug) : null);
+            if (match?.series) {
+              sc.series = match.series;
+              hydrated = true;
+            }
+          }
+        }
+        if (hydrated) {
+          await idbPut(STORE_PROJECTS, proj);
+        }
+      }
+    }
+    return proj;
+  }
 
   // Lazy-fetch static seed bundle on first open of a pre-loaded script bank
   const seeded = await fetchStaticSeedProject(projectId);
@@ -343,6 +391,7 @@ export async function vaultUploadDocxFiles(projectId, fileList, mode = 'smart') 
           'pre_import'
         );
         target.kicker = det.kicker || target.kicker || '';
+        target.series = det.series || target.series || '';
         target.nativeTheme = det.nativeTheme || target.nativeTheme || 'history';
         target.metaRows = det.metaRows;
         target.blocks = det.blocks;
@@ -499,6 +548,7 @@ export async function vaultSplitScriptAtBlock(projectId, scriptId, blockId, newT
     num: sIdx + 2,
     slug: ensureUniqueSlug(slugify(title2, sIdx + 2), scripts),
     title: title2,
+    series: target.series || '',
     kicker: target.kicker || '',
     nativeTheme: target.nativeTheme || 'history',
     activeStyle: target.activeStyle || 'original',
