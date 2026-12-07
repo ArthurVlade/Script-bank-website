@@ -33,6 +33,7 @@ import {
   Palette,
   RotateCcw,
   X,
+  Link2,
 } from 'lucide-react';
 import ScriptRenderer from './ScriptRenderer';
 import TeleprompterModal from './TeleprompterModal';
@@ -44,7 +45,13 @@ import {
   downloadScriptDocx,
   downloadCompendiumDocx,
   downloadScriptMarkdown,
+  checkScriptSeedStatus,
 } from '../api';
+import {
+  buildAbsoluteScriptUrl,
+  buildScriptPath,
+  encodeSharePayload,
+} from '../lib/router';
 
 export const SCRIPT_STYLES = [
   {
@@ -95,6 +102,8 @@ export default function ProjectWorkspace({
   project,
   initialScriptId,
   initialBlockId,
+  isSharedSnapshot = false,
+  onActiveScriptChange,
   onBackToProjects,
   onOpenUploadModal,
   onProjectMutated,
@@ -104,6 +113,7 @@ export default function ProjectWorkspace({
     initialScriptId || scripts[0]?.id || null
   );
   const [tabFilter, setTabFilter] = useState('');
+  const [copiedLinkId, setCopiedLinkId] = useState(null);
 
   // Progressive Disclosure Modes: Simple Mode by default! Studio Mode unlocks full broadcast deck.
   const [workspaceMode, setWorkspaceMode] = useState(
@@ -203,12 +213,80 @@ export default function ProjectWorkspace({
     [scripts, activeScript]
   );
 
+  const selectScript = (
+    scriptObj,
+    { scrollTop = true, closeDrawer = false, replace = false } = {}
+  ) => {
+    if (!scriptObj) return;
+    setActiveScriptId(scriptObj.id);
+    setHighlightedBlockId(null);
+    if (closeDrawer) setShowScriptsDrawer(false);
+    if (onActiveScriptChange) onActiveScriptChange(scriptObj, { replace });
+    if (scrollTop) window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
   const goRelativeScript = (delta) => {
     if (scripts.length <= 1 || activeScriptIndex < 0) return;
     const nextIdx = (activeScriptIndex + delta + scripts.length) % scripts.length;
-    setActiveScriptId(scripts[nextIdx].id);
-    setHighlightedBlockId(null);
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    selectScript(scripts[nextIdx], { scrollTop: true });
+  };
+
+  const handleCopyClientLink = async (scriptToShare = activeScript) => {
+    if (!project || !scriptToShare) return;
+    const effStyle =
+      scriptToShare.activeStyle && scriptToShare.activeStyle !== 'original'
+        ? scriptToShare.activeStyle
+        : null;
+
+    let finalUrl;
+    let isPortableSnapshot = false;
+
+    if (isSharedSnapshot) {
+      const encoded = encodeSharePayload(project, scriptToShare);
+      finalUrl = buildAbsoluteScriptUrl(project.id, scriptToShare, {
+        style: effStyle,
+        shareEncoded: encoded,
+      });
+      isPortableSnapshot = true;
+    } else {
+      const seedStatus = await checkScriptSeedStatus(project.id, scriptToShare);
+      if (seedStatus.matchesSeed) {
+        finalUrl = buildAbsoluteScriptUrl(project.id, scriptToShare, { style: effStyle });
+      } else {
+        const encoded = encodeSharePayload(project, scriptToShare);
+        finalUrl = buildAbsoluteScriptUrl(project.id, scriptToShare, {
+          style: effStyle,
+          shareEncoded: encoded,
+        });
+        isPortableSnapshot = true;
+      }
+    }
+
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(finalUrl);
+      } else {
+        const ta = document.createElement('textarea');
+        ta.value = finalUrl;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        ta.remove();
+      }
+      setCopiedLinkId(scriptToShare.id);
+      setTimeout(() => {
+        setCopiedLinkId((cur) => (cur === scriptToShare.id ? null : cur));
+      }, 2200);
+      showToastMsg(
+        isPortableSnapshot
+          ? 'Direct client link copied (includes your local script/edits — opens on any device)'
+          : `Direct client link copied • ${buildScriptPath(project.id, scriptToShare)}`
+      );
+    } catch {
+      window.prompt('Copy this direct client link:', finalUrl);
+    }
   };
 
   const currentStyleObj =
@@ -227,6 +305,19 @@ export default function ProjectWorkspace({
 
   const handleStyleChange = async (newStyle) => {
     if (!activeScript || activeScript.activeStyle === newStyle) return;
+    if (isSharedSnapshot) {
+      const nextProj = {
+        ...project,
+        scripts: project.scripts.map((s) =>
+          s.id === activeScript.id ? { ...s, activeStyle: newStyle } : s
+        ),
+      };
+      onProjectMutated(nextProj, null);
+      showToastMsg(
+        `Format preview switched to ${SCRIPT_STYLES.find((x) => x.id === newStyle)?.name}`
+      );
+      return;
+    }
     const res = await updateScript(project.id, activeScript.id, { activeStyle: newStyle });
     const nextProj = {
       ...project,
@@ -263,7 +354,12 @@ export default function ProjectWorkspace({
     if (!activeScript) return;
     const res = await splitScriptAtBlock(project.id, activeScript.id, blockId, headingText);
     onProjectMutated(res.project, res.summary);
-    setActiveScriptId(res.newScriptId);
+    const createdScript = (res.project.scripts || []).find((s) => s.id === res.newScriptId);
+    if (createdScript) {
+      selectScript(createdScript, { scrollTop: true });
+    } else {
+      setActiveScriptId(res.newScriptId);
+    }
     showToastMsg(`Split "${headingText}" into a new tab (both scripts backed up)`);
   };
 
@@ -426,16 +522,18 @@ export default function ProjectWorkspace({
             <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
               {filteredTabs.map((sc) => {
                 const isActive = activeScript?.id === sc.id;
+                const scriptHref = buildScriptPath(project.id, sc);
                 return (
-                  <button
+                  <a
                     key={sc.id}
-                    type="button"
+                    href={scriptHref}
                     className={`ws-subtab-card ${isActive ? 'active' : ''}`}
-                    onClick={() => {
-                      setActiveScriptId(sc.id);
-                      setHighlightedBlockId(null);
-                      setShowScriptsDrawer(false);
-                      window.scrollTo({ top: 0, behavior: 'smooth' });
+                    style={{ textDecoration: 'none', boxSizing: 'border-box' }}
+                    onClick={(e) => {
+                      if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey && e.button === 0) {
+                        e.preventDefault();
+                        selectScript(sc, { closeDrawer: true, scrollTop: true });
+                      }
                     }}
                   >
                     <span className="ws-subtab-index">
@@ -472,7 +570,7 @@ export default function ProjectWorkspace({
                         <span>{sc.metrics?.runtime175Min || 0} min</span>
                       </div>
                     </div>
-                  </button>
+                  </a>
                 );
               })}
             </div>
@@ -536,14 +634,18 @@ export default function ProjectWorkspace({
             <div className="ws-top-tabs-bar">
               {scripts.map((sc) => {
                 const isActive = activeScript?.id === sc.id;
+                const scriptHref = buildScriptPath(project.id, sc);
                 return (
-                  <button
+                  <a
                     key={sc.id}
-                    type="button"
+                    href={scriptHref}
                     className={`ws-script-tab-pill ${isActive ? 'active' : ''}`}
-                    onClick={() => {
-                      setActiveScriptId(sc.id);
-                      setHighlightedBlockId(null);
+                    style={{ textDecoration: 'none' }}
+                    onClick={(e) => {
+                      if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey && e.button === 0) {
+                        e.preventDefault();
+                        selectScript(sc, { scrollTop: false });
+                      }
                     }}
                     title={sc.title}
                   >
@@ -551,7 +653,7 @@ export default function ProjectWorkspace({
                       {String(sc.num).padStart(2, '0')}
                     </span>
                     <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{sc.title}</span>
-                  </button>
+                  </a>
                 );
               })}
             </div>
@@ -699,13 +801,26 @@ export default function ProjectWorkspace({
               <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                 <button
                   type="button"
-                  className={editMode ? 'sh-btn-lilac' : 'sh-btn-outline'}
-                  style={{ height: 36 }}
-                  onClick={() => setEditMode((v) => !v)}
+                  className={copiedLinkId === activeScript.id ? 'sh-btn-lilac' : 'sh-btn-outline'}
+                  style={{ height: 36, padding: '0 12px', gap: 6, fontWeight: 600 }}
+                  onClick={() => handleCopyClientLink(activeScript)}
+                  title="Copy a direct URL that opens this exact script immediately for your client"
                 >
-                  {editMode ? <Eye size={14} /> : <Edit3 size={14} />}
-                  <span>{editMode ? 'Done Editing' : 'Edit'}</span>
+                  {copiedLinkId === activeScript.id ? <Check size={14} /> : <Link2 size={14} />}
+                  <span>{copiedLinkId === activeScript.id ? 'Link Copied' : 'Copy Link'}</span>
                 </button>
+
+                {!isSharedSnapshot && (
+                  <button
+                    type="button"
+                    className={editMode ? 'sh-btn-lilac' : 'sh-btn-outline'}
+                    style={{ height: 36 }}
+                    onClick={() => setEditMode((v) => !v)}
+                  >
+                    {editMode ? <Eye size={14} /> : <Edit3 size={14} />}
+                    <span>{editMode ? 'Done Editing' : 'Edit'}</span>
+                  </button>
+                )}
 
                 {/* In Studio Mode, expose direct Broadcast Tools right on the bar */}
                 {isStudio && (
@@ -719,14 +834,16 @@ export default function ProjectWorkspace({
                       <span>Teleprompter</span>
                     </button>
 
-                    <button
-                      type="button"
-                      className="sh-btn-outline"
-                      onClick={() => setShowBackupVault(true)}
-                    >
-                      <History size={14} />
-                      <span className="sh-tabular">Backups ({activeScript.backupCount || 1})</span>
-                    </button>
+                    {!isSharedSnapshot && (
+                      <button
+                        type="button"
+                        className="sh-btn-outline"
+                        onClick={() => setShowBackupVault(true)}
+                      >
+                        <History size={14} />
+                        <span className="sh-tabular">Backups ({activeScript.backupCount || 1})</span>
+                      </button>
+                    )}
 
                     <button
                       type="button"
@@ -742,15 +859,17 @@ export default function ProjectWorkspace({
                 {/* In Simple Mode, keep ONLY Backups + a clear descriptive Options Menu! */}
                 {!isStudio && (
                   <>
-                    <button
-                      type="button"
-                      className="sh-btn-outline"
-                      onClick={() => setShowBackupVault(true)}
-                      title="Every change creates an automatic backup snapshot"
-                    >
-                      <History size={14} />
-                      <span className="sh-tabular">Backups ({activeScript.backupCount || 1})</span>
-                    </button>
+                    {!isSharedSnapshot && (
+                      <button
+                        type="button"
+                        className="sh-btn-outline"
+                        onClick={() => setShowBackupVault(true)}
+                        title="Every change creates an automatic backup snapshot"
+                      >
+                        <History size={14} />
+                        <span className="sh-tabular">Backups ({activeScript.backupCount || 1})</span>
+                      </button>
+                    )}
 
                     <div ref={optionsMenuRef} style={{ position: 'relative' }}>
                       <button
@@ -1715,7 +1834,7 @@ export default function ProjectWorkspace({
                         key={rIdx}
                         style={{ cursor: 'pointer' }}
                         onClick={() => {
-                          if (scripts[rIdx]) setActiveScriptId(scripts[rIdx].id);
+                          if (scripts[rIdx]) selectScript(scripts[rIdx], { scrollTop: true });
                           setShowCompendiumOverview(false);
                         }}
                       >

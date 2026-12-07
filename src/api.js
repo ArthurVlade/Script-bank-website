@@ -11,6 +11,8 @@ import {
   vaultCreateManualBackup,
   vaultRestoreBackup,
   vaultGlobalSearch,
+  vaultCheckScriptSeedStatus,
+  vaultImportSharedScript,
 } from './lib/storageVault';
 import {
   exportScriptToDocxBytes,
@@ -38,6 +40,10 @@ export const createManualBackup = (projectId, scriptId, reason) =>
 export const restoreBackup = (projectId, scriptId, backupId) =>
   vaultRestoreBackup(projectId, scriptId, backupId);
 export const globalSearch = (query) => vaultGlobalSearch(query);
+export const checkScriptSeedStatus = (projectId, scriptObj) =>
+  vaultCheckScriptSeedStatus(projectId, scriptObj);
+export const importSharedScript = (sharedProject, sharedScript) =>
+  vaultImportSharedScript(sharedProject, sharedScript);
 
 function triggerBlobDownload(bytesOrString, mimeType, filename) {
   const blob = new Blob([bytesOrString], { type: mimeType });

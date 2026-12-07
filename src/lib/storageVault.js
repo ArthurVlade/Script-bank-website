@@ -117,6 +117,42 @@ export function summarizeProject(proj) {
 }
 
 let seedPromise = null;
+const seedBundleCache = new Map();
+
+async function fetchStaticSeedProject(projectId) {
+  if (seedBundleCache.has(projectId)) {
+    return seedBundleCache.get(projectId);
+  }
+  const req = (async () => {
+    try {
+      const res = await fetch(`/seed/${encodeURIComponent(projectId)}.json`);
+      const ct = (res.headers.get('content-type') || '').toLowerCase();
+      if (!res.ok || !ct.includes('application/json')) {
+        return null;
+      }
+      return await res.json();
+    } catch {
+      return null;
+    }
+  })();
+  seedBundleCache.set(projectId, req);
+  return req;
+}
+
+function ensureUniqueSlug(rawSlug, existingScripts, excludeId = null) {
+  const base = rawSlug || 'script';
+  const taken = new Set(
+    (existingScripts || [])
+      .filter((s) => !excludeId || s.id !== excludeId)
+      .map((s) => (s.slug || '').toLowerCase())
+  );
+  if (!taken.has(base.toLowerCase())) return base;
+  let suffix = 2;
+  while (taken.has(`${base}_${suffix}`.toLowerCase())) {
+    suffix += 1;
+  }
+  return `${base}_${suffix}`;
+}
 
 async function ensureSeedIndex() {
   if (seedPromise) return seedPromise;
@@ -126,7 +162,8 @@ async function ensureSeedIndex() {
       return existing;
     }
     const res = await fetch('/seed/index.json');
-    if (!res.ok) return [];
+    const ct = (res.headers.get('content-type') || '').toLowerCase();
+    if (!res.ok || !ct.includes('application/json')) return [];
     const index = await res.json();
     await idbPut(STORE_META, index, 'projects_index');
     return index;
@@ -151,11 +188,11 @@ async function ensureProjectLoaded(projectId) {
   if (proj) return proj;
 
   // Lazy-fetch static seed bundle on first open of a pre-loaded script bank
-  const res = await fetch(`/seed/${encodeURIComponent(projectId)}.json`);
-  if (!res.ok) {
+  const seeded = await fetchStaticSeedProject(projectId);
+  if (!seeded) {
     throw new Error(`Project '${projectId}' not found`);
   }
-  proj = await res.json();
+  proj = deepClone(seeded);
   await idbPut(STORE_PROJECTS, proj);
   return proj;
 }
@@ -321,7 +358,7 @@ export async function vaultUploadDocxFiles(projectId, fileList, mode = 'smart') 
         updatedTabs.push({ id: target.id, title: target.title });
       } else {
         det.num = existingScripts.length + 1;
-        det.slug = slugify(det.title, det.num);
+        det.slug = ensureUniqueSlug(slugify(det.title, det.num), existingScripts);
         await createScriptBackup(
           projectId,
           det,
@@ -460,7 +497,7 @@ export async function vaultSplitScriptAtBlock(projectId, scriptId, blockId, newT
   const newScript = {
     id: randomId('scr'),
     num: sIdx + 2,
-    slug: slugify(title2, sIdx + 2),
+    slug: ensureUniqueSlug(slugify(title2, sIdx + 2), scripts),
     title: title2,
     kicker: target.kicker || '',
     nativeTheme: target.nativeTheme || 'history',
@@ -603,4 +640,98 @@ export async function vaultGlobalSearch(query) {
     }
   }
   return { query, results };
+}
+
+/**
+ * Checks whether a script is already published verbatim inside the deployed
+ * /seed/<projectId>.json bundle so Copy Link knows whether a clean short URL
+ * works on every client's device or needs a portable #share= snapshot.
+ */
+export async function vaultCheckScriptSeedStatus(projectId, scriptObj) {
+  if (!projectId || !scriptObj) {
+    return { isSeeded: false, matchesSeed: false };
+  }
+  const seededProj = await fetchStaticSeedProject(projectId);
+  if (!seededProj || !Array.isArray(seededProj.scripts)) {
+    return { isSeeded: false, matchesSeed: false };
+  }
+  const match = seededProj.scripts.find(
+    (s) => s.id === scriptObj.id || (scriptObj.slug && s.slug === scriptObj.slug)
+  );
+  if (!match) {
+    return { isSeeded: false, matchesSeed: false };
+  }
+  const matchesHash =
+    Boolean(match.integrityHash) &&
+    Boolean(scriptObj.integrityHash) &&
+    match.integrityHash === scriptObj.integrityHash &&
+    (match.title || '') === (scriptObj.title || '');
+  return { isSeeded: true, matchesSeed: matchesHash };
+}
+
+/**
+ * Saves a client-opened #share= portable script snapshot into the viewer's
+ * local IndexedDB vault so they can edit, back up, or re-open it anytime.
+ */
+export async function vaultImportSharedScript(sharedProject, sharedScript) {
+  let proj = null;
+  try {
+    proj = await ensureProjectLoaded(sharedProject.id);
+  } catch {
+    proj = null;
+  }
+
+  const incoming = deepClone(sharedScript);
+  if (!incoming.id) incoming.id = randomId('scr');
+  incoming.metrics = auditScriptAst(incoming.blocks || [], incoming.metaRows || []);
+  incoming.integrityHash = await computeAstHash(incoming.blocks || [], incoming.metaRows || []);
+
+  if (!proj) {
+    incoming.num = 1;
+    incoming.slug = slugify(incoming.title || 'script', 1);
+    proj = {
+      id: sharedProject.id || `shared-${randomId('p').slice(-5)}`,
+      name: sharedProject.name || 'Shared Script Bank',
+      subtitle: sharedProject.subtitle || 'Imported from Client Share Link',
+      description: sharedProject.description || 'Saved from a direct ScriptHouse client link.',
+      badge: sharedProject.badge || 'Shared Script',
+      accentTheme: sharedProject.accentTheme || 'history',
+      masterDocxName: '',
+      compendiumOverview: null,
+      createdAt: nowIso(),
+      updatedAt: nowIso(),
+      scripts: [incoming],
+    };
+    await createScriptBackup(proj.id, incoming, 'Saved from direct client link', 'seed');
+  } else {
+    const scripts = (proj.scripts || []).slice();
+    const existingIdx = scripts.findIndex(
+      (s) => s.id === incoming.id || (incoming.slug && s.slug === incoming.slug)
+    );
+    if (existingIdx >= 0) {
+      const target = scripts[existingIdx];
+      await createScriptBackup(proj.id, target, 'Auto-backup prior to saving shared link copy', 'pre_import');
+      target.title = incoming.title || target.title;
+      target.kicker = incoming.kicker ?? target.kicker;
+      target.activeStyle = incoming.activeStyle || target.activeStyle;
+      target.metaRows = incoming.metaRows || [];
+      target.blocks = incoming.blocks || [];
+      target.metrics = incoming.metrics;
+      target.integrityHash = incoming.integrityHash;
+      await createScriptBackup(proj.id, target, 'Updated from direct client link', 'upload_update');
+      incoming.id = target.id;
+    } else {
+      incoming.num = scripts.length + 1;
+      incoming.slug = ensureUniqueSlug(
+        incoming.slug || slugify(incoming.title || 'script', incoming.num),
+        scripts
+      );
+      await createScriptBackup(proj.id, incoming, 'Saved from direct client link', 'seed');
+      scripts.push(incoming);
+    }
+    proj.scripts = scripts;
+  }
+
+  const summary = await saveProjectAndSyncIndex(proj);
+  return { project: proj, scriptId: incoming.id, summary };
 }
