@@ -169,7 +169,7 @@ export default function BackupVaultModal({ projectId, script, onRestored, onBack
             onChange={(e) => setCheckpointNote(e.target.value)}
             style={{
               flex: 1,
-              minWidth: 240,
+              minWidth: 'min(240px, 100%)',
               padding: '9px 14px',
               borderRadius: 8,
               border: '1px solid var(--border-hairline)',
@@ -185,13 +185,7 @@ export default function BackupVaultModal({ projectId, script, onRestored, onBack
         </form>
 
         {/* Master-Detail Split: Left Snapshot Timeline, Right Visual Diff */}
-        <div
-          style={{
-            display: 'grid',
-            gridTemplateColumns: 'minmax(260px, 320px) minmax(0, 1fr)',
-            gap: 18,
-          }}
-        >
+        <div className="backup-vault-grid">
           {/* Left Timeline */}
           <div
             style={{

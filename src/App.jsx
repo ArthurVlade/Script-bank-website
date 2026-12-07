@@ -341,32 +341,33 @@ export default function App() {
       {/* Clean Sticky Navigation Header — Zero Top Banner, Zero Private Catalog Leaks */}
       <header className={`sh-navbar ${scrolled || view === 'workspace' ? 'scrolled' : ''}`}>
         <div
-          className="sh-container"
+          className="sh-container sh-navbar-inner"
           style={{
             height: '100%',
             maxWidth: view === 'workspace' ? '100%' : 1200,
-            padding: view === 'workspace' ? '0 20px' : '0 24px',
+            padding: view === 'workspace' ? '0 16px' : '0 20px',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',
-            gap: 16,
+            gap: 10,
           }}
         >
           {/* Left: Brand Logo & Clean Breadcrumb */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0, flex: 1 }}>
             <button
               type="button"
               onClick={goLanding}
               style={{
                 display: 'inline-flex',
                 alignItems: 'center',
-                gap: 9,
+                gap: 8,
                 background: 'none',
                 border: 'none',
                 padding: 0,
                 color: 'var(--text-primary)',
                 cursor: 'pointer',
                 fontFamily: 'inherit',
+                flexShrink: 0,
               }}
             >
               <span
@@ -383,7 +384,7 @@ export default function App() {
               >
                 <BookOpen size={15} />
               </span>
-              <span style={{ fontSize: 17, fontWeight: 650, letterSpacing: '-0.02em' }}>
+              <span className="sh-brand-wordmark" style={{ fontSize: 17, fontWeight: 650, letterSpacing: '-0.02em' }}>
                 ScriptHouse
               </span>
             </button>
@@ -393,17 +394,17 @@ export default function App() {
                 style={{
                   display: 'flex',
                   alignItems: 'center',
-                  gap: 8,
-                  fontSize: 14,
+                  gap: 6,
+                  fontSize: 13.5,
                   color: 'var(--text-secondary)',
                   minWidth: 0,
                 }}
               >
-                <span>/</span>
+                <span className="hide-mobile">/</span>
                 <button
                   type="button"
                   onClick={goProjects}
-                  className="sh-btn-ghost"
+                  className="sh-btn-ghost hide-mobile"
                   style={{ padding: '4px 8px', fontSize: 13.5, color: 'var(--text-secondary)' }}
                 >
                   Projects
@@ -461,13 +462,14 @@ export default function App() {
           )}
 
           {/* Right: Quiet Utilities + Single Clear Primary Action */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
             {view !== 'landing' && (
               <button
                 type="button"
                 className="sh-btn-ghost"
                 onClick={() => setShowSearchModal(true)}
                 title="Search across all scripts (Ctrl+K)"
+                style={{ padding: '6px 9px' }}
               >
                 <Search size={15} />
                 <span className="hide-mobile">Search</span>
@@ -484,21 +486,21 @@ export default function App() {
                   ? 'Switch to Dark Mode'
                   : 'Switch to Light Mode'
               }
-              style={{ padding: '0 11px', gap: 6 }}
+              style={{ padding: '0 10px', gap: 6 }}
             >
               {theme === 'light' ? <Moon size={14} /> : <Sun size={14} />}
-              <span style={{ fontSize: 12.5 }}>{theme === 'light' ? 'Dark' : 'Light'}</span>
+              <span className="hide-mobile" style={{ fontSize: 12.5 }}>{theme === 'light' ? 'Dark' : 'Light'}</span>
             </button>
 
             {view === 'landing' && (
-              <button type="button" className="sh-btn-lilac" onClick={goProjects}>
+              <button type="button" className="sh-btn-lilac" onClick={goProjects} style={{ padding: '0 13px' }}>
                 <FolderOpen size={14} />
-                <span>Open Projects</span>
+                <span>Projects</span>
               </button>
             )}
 
             {view === 'projects' && (
-              <button type="button" className="sh-btn-lilac" onClick={() => setShowNewProjectModal(true)}>
+              <button type="button" className="sh-btn-lilac" onClick={() => setShowNewProjectModal(true)} style={{ padding: '0 13px' }}>
                 <Plus size={14} />
                 <span>New Bank</span>
               </button>
@@ -509,9 +511,10 @@ export default function App() {
                 type="button"
                 className="sh-btn-lilac"
                 onClick={() => setUploadTargetProject(activeProject)}
+                style={{ padding: '0 11px', gap: 6 }}
               >
                 <Upload size={14} />
-                <span>Upload .DOCX</span>
+                <span className="hide-mobile">Upload .DOCX</span>
               </button>
             )}
 

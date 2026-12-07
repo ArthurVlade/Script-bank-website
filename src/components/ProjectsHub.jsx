@@ -32,7 +32,7 @@ export default function ProjectsHub({
     : projects;
 
   return (
-    <section style={{ padding: '48px 0 88px' }}>
+    <section className="sh-projects-section" style={{ padding: '48px 0 88px' }}>
       <div className="sh-container">
         {/* Clean Projects Header */}
         <div
@@ -111,8 +111,8 @@ export default function ProjectsHub({
         <div
           style={{
             display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fill, minmax(340px, 1fr))',
-            gap: 20,
+            gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 320px), 1fr))',
+            gap: 18,
           }}
         >
           {filtered.map((proj) => {

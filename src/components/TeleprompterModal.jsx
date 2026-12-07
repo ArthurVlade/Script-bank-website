@@ -5,21 +5,19 @@ import {
   RotateCcw,
   FlipHorizontal,
   X,
-  Minus,
-  Plus,
   SkipBack,
   SkipForward,
   AlignJustify,
   Crosshair,
+  Sliders,
 } from 'lucide-react';
 
 const APPENDIX_RE =
-  /^(?:REFERENCES|PRIMARY\s+SOURCES|FACT[\-\s]?CHECK|APPENDIX|SOURCES|METADATA|FORENSIC\s+MEDIA|SEO\s*&\s*PACKAGING|PRODUCTION\s+NOTES|BIBLIOGRAPHY|CASE\s+DOSSIER|B[\-\s]?ROLL)/i;
+  /^(?:REFERENCES|PRIMARY\s+SOURCES|FACT[\-\s]?CHECK|APPENDIX|SOURCES|METADATA|FORENSIC\s+MEDIA|SEO\s*&\s*PACKAGING|PRODUCTION\s+NOTES|BIBLIOGRAPHY|CASE\s+DOSSIER|B[\-\s]?ROLL|PACKAGING\s+SNAPSHOT|YOUTUBE\s+PACKAGING)/i;
 
 /**
- * Splits a block's rich inline runs into sentence segments while preserving
- * bold/italic formatting so each sentence can be individually tracked, highlighted,
- * clicked, and paced accurately by exact word count.
+ * Splits a spoken block's runs into individual sentences so smooth auto-scroll
+ * and sentence-lock modes can track exact word-count pacing cleanly.
  */
 function splitBlockIntoSentences(blk) {
   const runs = blk.runs && blk.runs.length > 0 ? blk.runs : [{ text: blk.text || '' }];
@@ -41,7 +39,6 @@ function splitBlockIntoSentences(blk) {
     currentRuns = [];
   };
 
-  // Sentence end regex: ., !, ?, …, ؟ followed by optional closing quote and whitespace/end
   const BOUNDARY_RE = /([.!?…؟]+["”’')\]]*(?:\s+|$))/g;
 
   for (const run of runs) {
@@ -56,7 +53,6 @@ function splitBlockIntoSentences(blk) {
       if (chunk) {
         currentRuns.push({ ...run, text: chunk });
       }
-      // Avoid splitting common abbreviations like Dr., Mr., St., vs., No., etc.
       const prevTail = currentRuns
         .map((r) => r.text)
         .join('')
@@ -84,10 +80,16 @@ function splitBlockIntoSentences(blk) {
 }
 
 export default function TeleprompterModal({ script, onClose }) {
+  const [isMobile, setIsMobile] = useState(() =>
+    typeof window !== 'undefined' ? window.innerWidth <= 640 : false
+  );
   const [playing, setPlaying] = useState(false);
+  const [showSettings, setShowSettings] = useState(false);
   const [mode, setMode] = useState('smooth'); // 'smooth' | 'sentence'
   const [wpm, setWpm] = useState(160);
-  const [fontSize, setFontSize] = useState(36);
+  const [fontSize, setFontSize] = useState(() =>
+    typeof window !== 'undefined' && window.innerWidth <= 640 ? 23 : 32
+  );
   const [mirrored, setMirrored] = useState(false);
   const [activeSentenceIdx, setActiveSentenceIdx] = useState(0);
   const [progressPct, setProgressPct] = useState(0);
@@ -99,7 +101,22 @@ export default function TeleprompterModal({ script, onClose }) {
   const isProgrammaticScrollRef = useRef(false);
   const activeSentenceIdxRef = useRef(0);
 
-  // Build flat list of display items & indexed trackable sentences
+  // Lock background page scroll on iOS/Android & track mobile viewport
+  useEffect(() => {
+    const prevBodyOverflow = document.body.style.overflow;
+    const prevHtmlOverflow = document.documentElement.style.overflow;
+    document.body.style.overflow = 'hidden';
+    document.documentElement.style.overflow = 'hidden';
+    const onResize = () => setIsMobile(window.innerWidth <= 640);
+    window.addEventListener('resize', onResize);
+    return () => {
+      document.body.style.overflow = prevBodyOverflow;
+      document.documentElement.style.overflow = prevHtmlOverflow;
+      window.removeEventListener('resize', onResize);
+    };
+  }, []);
+
+  // Build 100% PURE SPOKEN SCRIPT items ONLY — zero headings, zero ref bars, zero cues, zero tables, zero appendices!
   const { items, sentences, acts } = useMemo(() => {
     const outItems = [];
     const outSentences = [];
@@ -107,17 +124,19 @@ export default function TeleprompterModal({ script, onClose }) {
     let inAppendix = false;
 
     for (const blk of script?.blocks || []) {
-      if (blk.type === 'section_heading') {
+      if (blk.type === 'section_heading' || blk.type === 'sub_heading') {
         const clean = (blk.cleanHeading || blk.text || '').trim();
         if (APPENDIX_RE.test(clean)) {
           inAppendix = true;
           continue;
         }
-        outActs.push({
-          title: clean,
-          firstSentenceIdx: outSentences.length,
-        });
-        outItems.push({ kind: 'heading', id: blk.id, text: clean });
+        if (blk.type === 'section_heading' && clean) {
+          outActs.push({
+            title: clean,
+            firstSentenceIdx: outSentences.length,
+          });
+        }
+        // Do NOT push headings into outItems — keep the teleprompter strictly spoken script only!
         continue;
       }
       if (inAppendix) continue;
@@ -127,10 +146,13 @@ export default function TeleprompterModal({ script, onClose }) {
         const words = Math.max((blk.text || '').trim().split(/\s+/).length, 4);
         outSentences.push({ idx: sIdx, words, text: blk.text });
         outItems.push({ kind: 'arabic', id: blk.id, text: blk.text, sentenceIdx: sIdx });
-      } else if (blk.type === 'ref_callout') {
-        outItems.push({ kind: 'ref', id: blk.id, text: blk.text });
-      } else if (blk.type === 'paragraph' || blk.type === 'blockquote') {
+      } else if (
+        blk.type === 'paragraph' ||
+        blk.type === 'blockquote' ||
+        blk.type === 'list_item'
+      ) {
         const segs = splitBlockIntoSentences(blk);
+        if (segs.length === 0) continue;
         const mapped = segs.map((seg) => {
           const sIdx = outSentences.length;
           outSentences.push({ idx: sIdx, words: seg.words, text: seg.text });
@@ -152,46 +174,47 @@ export default function TeleprompterModal({ script, onClose }) {
     [sentences, script]
   );
 
-  // Helper: align any sentence cleanly to the exact fixed 36vh eye-line markers (▸ ◂)
-  const scrollToSentence = useCallback((idx, smooth = true) => {
-    const clamped = Math.max(0, Math.min(sentences.length - 1, idx));
-    setActiveSentenceIdx(clamped);
-    activeSentenceIdxRef.current = clamped;
+  const eyeRatio = isMobile ? 0.32 : 0.35;
 
-    const scroller = scrollerRef.current;
-    const node = sentenceRefs.current[clamped];
-    if (!scroller || !node) return;
+  const scrollToSentence = useCallback(
+    (idx, smooth = true) => {
+      if (!sentences.length) return;
+      const clamped = Math.max(0, Math.min(sentences.length - 1, idx));
+      setActiveSentenceIdx(clamped);
+      activeSentenceIdxRef.current = clamped;
 
-    const nodeRect = node.getBoundingClientRect();
-    const eyeLineY = window.innerHeight * 0.36;
-    const lineHalf = Math.min(nodeRect.height, fontSize * 1.58) * 0.5;
-    const targetTop = Math.max(0, scroller.scrollTop + (nodeRect.top + lineHalf - eyeLineY));
+      const scroller = scrollerRef.current;
+      const node = sentenceRefs.current[clamped];
+      if (!scroller || !node) return;
 
-    floatScrollRef.current = targetTop;
-    isProgrammaticScrollRef.current = true;
-    scroller.scrollTo({ top: targetTop, behavior: smooth ? 'smooth' : 'auto' });
-    setTimeout(() => {
-      isProgrammaticScrollRef.current = false;
-    }, smooth ? 360 : 40);
+      let targetTop = 0;
+      if (clamped > 0 || playing) {
+        const nodeRect = node.getBoundingClientRect();
+        const eyeLineY = window.innerHeight * eyeRatio;
+        const lineHalf = Math.min(nodeRect.height, fontSize * 1.62) * 0.5;
+        targetTop = Math.max(0, scroller.scrollTop + (nodeRect.top + lineHalf - eyeLineY));
+      }
 
-    const maxScroll = Math.max(1, scroller.scrollHeight - scroller.clientHeight);
-    setProgressPct(Math.min(100, (targetTop / maxScroll) * 100));
-  }, [sentences.length, fontSize]);
+      floatScrollRef.current = targetTop;
+      isProgrammaticScrollRef.current = true;
+      scroller.scrollTo({ top: targetTop, behavior: smooth ? 'smooth' : 'auto' });
+      setTimeout(
+        () => {
+          isProgrammaticScrollRef.current = false;
+        },
+        smooth ? 360 : 40
+      );
 
-  // On initial mount, align sentence #0 dead-center onto the ▸ ◂ eye-line markers!
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      scrollToSentence(0, false);
-    }, 60);
-    return () => clearTimeout(timer);
-  }, [scrollToSentence]);
+      const maxScroll = Math.max(1, scroller.scrollHeight - scroller.clientHeight);
+      setProgressPct(Math.min(100, (targetTop / maxScroll) * 100));
+    },
+    [sentences.length, fontSize, eyeRatio, playing]
+  );
 
-  // Find whichever sentence is currently aligned with the 36vh eye-line markers
   const detectSentenceAtEyeLine = useCallback(() => {
     if (sentences.length === 0) return 0;
-    const eyeY = window.innerHeight * 0.36;
+    const eyeY = window.innerHeight * eyeRatio;
 
-    // Binary search around current index for O(log N) speed even on 500-sentence scripts
     let lo = 0;
     let hi = sentences.length - 1;
     let best = activeSentenceIdxRef.current;
@@ -213,9 +236,9 @@ export default function TeleprompterModal({ script, onClose }) {
       }
     }
     return best;
-  }, [sentences.length]);
+  }, [sentences.length, eyeRatio]);
 
-  // Keyboard shortcuts
+  // Keyboard shortcuts for desktop users
   useEffect(() => {
     const onKey = (e) => {
       if (e.code === 'Space') {
@@ -236,25 +259,21 @@ export default function TeleprompterModal({ script, onClose }) {
       } else if (e.key === 'm' || e.key === 'M') {
         setMirrored((m) => !m);
       } else if (e.code === 'Escape') {
-        onClose();
+        if (showSettings) setShowSettings(false);
+        else onClose();
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [onClose, scrollToSentence]);
+  }, [onClose, scrollToSentence, showSettings]);
 
-  // =========================================================================
-  // ENGINE A: SMOOTH SCROLL MODE (Floating-point sub-pixel accumulator!)
-  // Dynamically calibrated to true rendered pixel height vs spoken word count
-  // so 160 WPM scrolls at genuine 160 WPM at ANY font size & ANY refresh rate!
-  // =========================================================================
+  // Smooth Auto-Scroll Engine
   useEffect(() => {
     if (!playing || mode !== 'smooth') return undefined;
 
     const scroller = scrollerRef.current;
     if (!scroller) return undefined;
 
-    // Sync float accumulator from current DOM scroll position when starting
     floatScrollRef.current = scroller.scrollTop;
 
     let rafId;
@@ -269,17 +288,13 @@ export default function TeleprompterModal({ script, onClose }) {
       const contentEl = contentRef.current;
       if (!el || !contentEl) return;
 
-      // Measure actual rendered script text height (excluding top/bottom viewport padding)
       const textHeightPx = Math.max(300, contentEl.scrollHeight);
-      // Exact total reading duration at chosen WPM: (words / wpm) * 60 seconds
       const totalDurationSec = Math.max(5, (totalSpokenWords / Math.max(wpm, 40)) * 60);
-      // True WPM-calibrated pixels/sec with responsive floor for crisp natural reading motion
       const basePxPerSec = Math.max(
         textHeightPx / totalDurationSec,
         (wpm / 60) * (fontSize * 0.28)
       );
 
-      // Local density fine-tuning: adapt smoothly to active sentence height
       let effectivePxPerSec = basePxPerSec;
       const curNode = sentenceRefs.current[activeSentenceIdxRef.current];
       const curSent = sentences[activeSentenceIdxRef.current];
@@ -288,16 +303,17 @@ export default function TeleprompterModal({ script, onClose }) {
         if (sentRect.height > 8) {
           const sentDurationSec = (curSent.words / Math.max(wpm, 40)) * 60;
           const localPxPerSec = sentRect.height / Math.max(0.4, sentDurationSec);
-          effectivePxPerSec = Math.max(basePxPerSec * 0.75, basePxPerSec * 0.55 + localPxPerSec * 0.45);
+          effectivePxPerSec = Math.max(
+            basePxPerSec * 0.75,
+            basePxPerSec * 0.55 + localPxPerSec * 0.45
+          );
         }
       }
 
-      // Accumulate in floating point (FIXES integer scrollTop truncation bug on 60–240Hz screens!)
       const maxScroll = Math.max(1, el.scrollHeight - el.clientHeight);
       floatScrollRef.current = Math.min(maxScroll, floatScrollRef.current + effectivePxPerSec * dt);
       el.scrollTop = floatScrollRef.current;
 
-      // Update active sentence spotlight & progress bar smoothly
       frameCounter += 1;
       if (frameCounter % 4 === 0) {
         const pct = Math.min(100, (floatScrollRef.current / maxScroll) * 100);
@@ -322,11 +338,7 @@ export default function TeleprompterModal({ script, onClose }) {
     return () => cancelAnimationFrame(rafId);
   }, [playing, mode, wpm, fontSize, totalSpokenWords, sentences, detectSentenceAtEyeLine]);
 
-  // =========================================================================
-  // ENGINE B: SENTENCE LOCK MODE (Advances strictly sentence-by-sentence!)
-  // Holds each sentence on the eye-line for its exact (words / WPM) reading duration,
-  // then glides the next sentence directly onto the eye-line!
-  // =========================================================================
+  // Sentence Lock Engine
   useEffect(() => {
     if (!playing || mode !== 'sentence') return undefined;
     const curSent = sentences[activeSentenceIdx];
@@ -335,8 +347,10 @@ export default function TeleprompterModal({ script, onClose }) {
       return undefined;
     }
 
-    // Exact duration in ms for reading this sentence at chosen WPM (+ 250ms natural breath pause)
-    const durationMs = Math.max(700, Math.round((curSent.words / Math.max(wpm, 40)) * 60000) + 220);
+    const durationMs = Math.max(
+      700,
+      Math.round((curSent.words / Math.max(wpm, 40)) * 60000) + 220
+    );
 
     const timer = setTimeout(() => {
       if (activeSentenceIdx + 1 >= sentences.length) {
@@ -351,9 +365,8 @@ export default function TeleprompterModal({ script, onClose }) {
 
   const handleManualScroll = (e) => {
     const el = e.currentTarget;
-    // Ignore sub-pixel scroll events fired asynchronously by our own rAF loop so we never wipe out fractional progress!
     if (isProgrammaticScrollRef.current) return;
-    if (Math.abs(el.scrollTop - floatScrollRef.current) <= 2.5) return;
+    if (playing && Math.abs(el.scrollTop - floatScrollRef.current) <= 2.5) return;
 
     floatScrollRef.current = el.scrollTop;
     const maxS = Math.max(1, el.scrollHeight - el.clientHeight);
@@ -365,7 +378,6 @@ export default function TeleprompterModal({ script, onClose }) {
     }
   };
 
-  // Accurate remaining time based on remaining words from active sentence onward
   const remainingWords = useMemo(() => {
     let sum = 0;
     for (let i = activeSentenceIdx; i < sentences.length; i++) {
@@ -377,280 +389,380 @@ export default function TeleprompterModal({ script, onClose }) {
   const remSec = Math.max(0, Math.round((remainingWords / Math.max(wpm, 1)) * 60));
   const remFormatted = `${Math.floor(remSec / 60)}m ${String(remSec % 60).padStart(2, '0')}s`;
 
+  const togglePlay = () => {
+    setShowSettings(false);
+    setPlaying((p) => !p);
+  };
+
   return (
     <div className={`teleprompter-stage ${mirrored ? 'mirrored' : ''}`}>
-      {/* Top Studio Control Bar */}
+      {/* Ultra-Slim Single-Row Top Bar (Fits 320px–4K without wrapping!) */}
       <div
         style={{
-          padding: '10px 20px',
-          background: '#171615',
-          borderBottom: '1px solid rgba(255,255,255,0.12)',
+          height: 50,
+          padding: isMobile ? '0 10px' : '0 18px',
+          background: '#141312',
+          borderBottom: '1px solid rgba(255,255,255,0.1)',
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
-          gap: 12,
-          flexWrap: 'wrap',
+          gap: 8,
+          flexShrink: 0,
           zIndex: 165,
         }}
       >
-        {/* Left Controls: Play/Pause, Prev/Next Sentence, Reset */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+        {/* Left: 1-Tap Play/Pause + Quiet WPM / Remaining Readout */}
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
           <button
             type="button"
-            onClick={() => setPlaying((p) => !p)}
+            onClick={togglePlay}
             style={{
               display: 'inline-flex',
               alignItems: 'center',
-              gap: 8,
-              padding: '8px 18px',
+              gap: 6,
+              height: 34,
+              padding: isMobile ? '0 12px' : '0 16px',
               borderRadius: 999,
               border: 'none',
-              background: playing ? '#d4c7ff' : '#421d24',
+              background: playing ? '#d4c7ff' : '#5c2832',
               color: playing ? '#191817' : '#ffffff',
               fontWeight: 650,
-              fontSize: 13.5,
+              fontSize: 13,
               cursor: 'pointer',
+              flexShrink: 0,
             }}
           >
-            {playing ? <Pause size={15} /> : <Play size={15} />}
-            <span>{playing ? 'Pause (Space)' : 'Start Prompter (Space)'}</span>
+            {playing ? <Pause size={14} /> : <Play size={14} />}
+            <span>{playing ? 'Pause' : isMobile ? 'Auto-Scroll' : 'Start Auto-Scroll'}</span>
           </button>
 
-          <div style={{ display: 'inline-flex', gap: 3 }}>
-            <button
-              type="button"
-              onClick={() => scrollToSentence(activeSentenceIdx - 1, true)}
-              title="Previous sentence (Left Arrow)"
-              style={{
-                background: 'rgba(255,255,255,0.08)',
-                color: '#f2f0eb',
-                border: '1px solid rgba(255,255,255,0.16)',
-                borderRadius: 8,
-                padding: '7px 9px',
-                cursor: 'pointer',
-              }}
-            >
-              <SkipBack size={14} />
-            </button>
-            <button
-              type="button"
-              onClick={() => scrollToSentence(activeSentenceIdx + 1, true)}
-              title="Next sentence (Right Arrow)"
-              style={{
-                background: 'rgba(255,255,255,0.08)',
-                color: '#f2f0eb',
-                border: '1px solid rgba(255,255,255,0.16)',
-                borderRadius: 8,
-                padding: '7px 9px',
-                cursor: 'pointer',
-              }}
-            >
-              <SkipForward size={14} />
-            </button>
-          </div>
-
-          <button
-            type="button"
-            onClick={() => {
-              setPlaying(false);
-              scrollToSentence(0, false);
-            }}
+          <span
+            className="sh-tabular"
             style={{
-              background: 'rgba(255,255,255,0.08)',
-              color: '#f2f0eb',
-              border: '1px solid rgba(255,255,255,0.16)',
-              borderRadius: 8,
-              padding: '7px 11px',
-              cursor: 'pointer',
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: 5,
-              fontSize: 12.5,
+              fontSize: 12,
+              color: 'rgba(245,243,238,0.68)',
+              whiteSpace: 'nowrap',
+              overflow: 'hidden',
+              textOverflow: 'ellipsis',
             }}
           >
-            <RotateCcw size={13} /> Reset
-          </button>
-
-          {/* Scroll Mode Toggle: Continuous Smooth Scroll vs Sentence-by-Sentence Lock */}
-          <div
-            role="group"
-            aria-label="Teleprompter scroll mode"
-            style={{
-              display: 'inline-flex',
-              padding: 3,
-              borderRadius: 8,
-              background: 'rgba(255,255,255,0.07)',
-              border: '1px solid rgba(255,255,255,0.12)',
-            }}
-          >
-            <button
-              type="button"
-              onClick={() => setMode('smooth')}
-              title="Continuous silky scroll calibrated to exact WPM"
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: 5,
-                padding: '4px 10px',
-                borderRadius: 6,
-                border: 'none',
-                background: mode === 'smooth' ? '#d4c7ff' : 'transparent',
-                color: mode === 'smooth' ? '#191817' : 'rgba(255,255,255,0.75)',
-                fontSize: 12,
-                fontWeight: 600,
-                cursor: 'pointer',
-              }}
-            >
-              <AlignJustify size={12} /> Smooth
-            </button>
-            <button
-              type="button"
-              onClick={() => setMode('sentence')}
-              title="Locks onto each sentence and steps forward automatically by word count"
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: 5,
-                padding: '4px 10px',
-                borderRadius: 6,
-                border: 'none',
-                background: mode === 'sentence' ? '#d4c7ff' : 'transparent',
-                color: mode === 'sentence' ? '#191817' : 'rgba(255,255,255,0.75)',
-                fontSize: 12,
-                fontWeight: 600,
-                cursor: 'pointer',
-              }}
-            >
-              <Crosshair size={12} /> Sentence Lock
-            </button>
-          </div>
+            {wpm} WPM{!isMobile ? ` • ${remFormatted} left` : ''}
+          </span>
         </div>
 
-        {/* Right Controls: Jump to Act, WPM Speed, Type Size, Mirror, Remaining, Exit */}
-        <div className="sh-tabular" style={{ display: 'flex', alignItems: 'center', gap: 14, flexWrap: 'wrap' }}>
-          {acts.length > 1 && (
-            <select
-              aria-label="Jump to section"
-              onChange={(e) => {
-                const idx = Number(e.target.value);
-                if (!Number.isNaN(idx)) scrollToSentence(idx, true);
-              }}
-              defaultValue=""
+        {/* Right: Instant Text Size (A- / A+) + Optional Settings Gear + Exit */}
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
+          <div
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              background: 'rgba(255,255,255,0.08)',
+              borderRadius: 8,
+              border: '1px solid rgba(255,255,255,0.12)',
+              overflow: 'hidden',
+            }}
+          >
+            <button
+              type="button"
+              onClick={() => setFontSize((s) => Math.max(17, s - 2))}
+              aria-label="Smaller script text"
               style={{
-                background: 'rgba(255,255,255,0.08)',
-                color: '#f2f0eb',
-                border: '1px solid rgba(255,255,255,0.16)',
-                borderRadius: 8,
-                padding: '6px 10px',
+                background: 'transparent',
+                color: '#f5f3ee',
+                border: 'none',
+                height: 32,
+                padding: '0 9px',
                 fontSize: 12.5,
-                maxWidth: 165,
-              }}
-            >
-              <option value="" disabled style={{ background: '#171615' }}>
-                Jump to act...
-              </option>
-              {acts.map((a, i) => (
-                <option key={i} value={a.firstSentenceIdx} style={{ background: '#171615' }}>
-                  {a.title}
-                </option>
-              ))}
-            </select>
-          )}
-
-          <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12.5 }}>
-            <span style={{ color: 'rgba(255,255,255,0.7)' }}>Speed:</span>
-            <input
-              type="range"
-              min={60}
-              max={360}
-              step={5}
-              value={wpm}
-              onChange={(e) => setWpm(Number(e.target.value))}
-              style={{ width: 105 }}
-            />
-            <strong style={{ minWidth: 64 }}>{wpm} WPM</strong>
-          </label>
-
-          <div style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 12.5 }}>
-            <button
-              type="button"
-              onClick={() => setFontSize((s) => Math.max(22, s - 4))}
-              aria-label="Decrease text size"
-              style={{
-                background: 'rgba(255,255,255,0.1)',
-                color: '#fff',
-                border: 'none',
-                borderRadius: 6,
-                padding: '4px 7px',
+                fontWeight: 650,
                 cursor: 'pointer',
               }}
             >
-              <Minus size={13} />
+              A−
             </button>
-            <strong>{fontSize}px</strong>
+            <span
+              style={{
+                width: 1,
+                height: 16,
+                background: 'rgba(255,255,255,0.14)',
+              }}
+            />
             <button
               type="button"
-              onClick={() => setFontSize((s) => Math.min(62, s + 4))}
-              aria-label="Increase text size"
+              onClick={() => setFontSize((s) => Math.min(58, s + 2))}
+              aria-label="Larger script text"
               style={{
-                background: 'rgba(255,255,255,0.1)',
-                color: '#fff',
+                background: 'transparent',
+                color: '#f5f3ee',
                 border: 'none',
-                borderRadius: 6,
-                padding: '4px 7px',
+                height: 32,
+                padding: '0 9px',
+                fontSize: 13.5,
+                fontWeight: 650,
                 cursor: 'pointer',
               }}
             >
-              <Plus size={13} />
+              A+
             </button>
           </div>
 
           <button
             type="button"
-            onClick={() => setMirrored((m) => !m)}
+            onClick={() => setShowSettings((v) => !v)}
+            aria-label="Teleprompter speed and controls"
+            title="Speed, mirror & jump settings"
             style={{
-              background: mirrored ? '#d4c7ff' : 'rgba(255,255,255,0.08)',
-              color: mirrored ? '#191817' : '#f2f0eb',
-              border: '1px solid rgba(255,255,255,0.16)',
+              background: showSettings ? '#d4c7ff' : 'rgba(255,255,255,0.08)',
+              color: showSettings ? '#191817' : '#f5f3ee',
+              border: '1px solid rgba(255,255,255,0.14)',
               borderRadius: 8,
-              padding: '6px 10px',
+              height: 32,
+              padding: isMobile ? '0 9px' : '0 11px',
               cursor: 'pointer',
               display: 'inline-flex',
               alignItems: 'center',
               gap: 5,
               fontSize: 12.5,
+              fontWeight: 600,
             }}
           >
-            <FlipHorizontal size={13} /> Mirror
+            <Sliders size={14} />
+            {!isMobile && <span>Controls</span>}
           </button>
-
-          <span style={{ fontSize: 12.5, color: '#d4c7ff' }}>
-            {activeSentenceIdx + 1}/{sentences.length} • {remFormatted}
-          </span>
 
           <button
             type="button"
             onClick={onClose}
+            aria-label="Exit teleprompter"
             style={{
-              background: 'transparent',
+              background: 'rgba(255,255,255,0.08)',
               color: '#ffffff',
-              border: '1px solid rgba(255,255,255,0.3)',
+              border: '1px solid rgba(255,255,255,0.22)',
               borderRadius: 8,
-              padding: '6px 11px',
+              height: 32,
+              padding: isMobile ? '0 9px' : '0 11px',
               cursor: 'pointer',
               display: 'inline-flex',
               alignItems: 'center',
               gap: 4,
               fontSize: 12.5,
+              fontWeight: 600,
             }}
           >
-            <X size={14} /> Exit
+            <X size={15} />
+            {!isMobile && <span>Exit</span>}
           </button>
         </div>
       </div>
 
-      {/* Progress Hairline */}
-      <div style={{ height: 3, background: 'rgba(255,255,255,0.08)' }}>
+      {/* Collapsible Settings Drawer (Tucked Away by Default so Screen Is Pure Script!) */}
+      {showSettings && (
+        <div
+          className="sh-tabular"
+          style={{
+            padding: isMobile ? '12px 14px' : '12px 20px',
+            background: '#1b1a18',
+            borderBottom: '1px solid rgba(255,255,255,0.12)',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 10,
+            zIndex: 164,
+            fontSize: 12.5,
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
+            <label style={{ display: 'flex', alignItems: 'center', gap: 10, flex: '1 1 210px' }}>
+              <span style={{ color: 'rgba(255,255,255,0.72)', whiteSpace: 'nowrap' }}>
+                Speed ({wpm} WPM):
+              </span>
+              <input
+                type="range"
+                min={60}
+                max={360}
+                step={5}
+                value={wpm}
+                onChange={(e) => setWpm(Number(e.target.value))}
+                style={{ flex: 1, minWidth: 90, maxWidth: 200 }}
+              />
+            </label>
+
+            <span style={{ color: '#d4c7ff', fontSize: 12 }}>
+              {fontSize}px • {remFormatted} left
+            </span>
+          </div>
+
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+            <div
+              role="group"
+              aria-label="Scroll mode"
+              style={{
+                display: 'inline-flex',
+                padding: 2,
+                borderRadius: 8,
+                background: 'rgba(255,255,255,0.07)',
+                border: '1px solid rgba(255,255,255,0.12)',
+              }}
+            >
+              <button
+                type="button"
+                onClick={() => setMode('smooth')}
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 5,
+                  padding: '5px 10px',
+                  borderRadius: 6,
+                  border: 'none',
+                  background: mode === 'smooth' ? '#d4c7ff' : 'transparent',
+                  color: mode === 'smooth' ? '#191817' : 'rgba(255,255,255,0.78)',
+                  fontSize: 12,
+                  fontWeight: 600,
+                  cursor: 'pointer',
+                }}
+              >
+                <AlignJustify size={12} /> Smooth
+              </button>
+              <button
+                type="button"
+                onClick={() => setMode('sentence')}
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 5,
+                  padding: '5px 10px',
+                  borderRadius: 6,
+                  border: 'none',
+                  background: mode === 'sentence' ? '#d4c7ff' : 'transparent',
+                  color: mode === 'sentence' ? '#191817' : 'rgba(255,255,255,0.78)',
+                  fontSize: 12,
+                  fontWeight: 600,
+                  cursor: 'pointer',
+                }}
+              >
+                <Crosshair size={12} /> Sentence
+              </button>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => scrollToSentence(activeSentenceIdx - 1, true)}
+              title="Previous sentence"
+              style={{
+                background: 'rgba(255,255,255,0.08)',
+                color: '#f2f0eb',
+                border: '1px solid rgba(255,255,255,0.16)',
+                borderRadius: 8,
+                height: 30,
+                padding: '0 9px',
+                cursor: 'pointer',
+              }}
+            >
+              <SkipBack size={13} />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => scrollToSentence(activeSentenceIdx + 1, true)}
+              title="Next sentence"
+              style={{
+                background: 'rgba(255,255,255,0.08)',
+                color: '#f2f0eb',
+                border: '1px solid rgba(255,255,255,0.16)',
+                borderRadius: 8,
+                height: 30,
+                padding: '0 9px',
+                cursor: 'pointer',
+              }}
+            >
+              <SkipForward size={13} />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setPlaying(false);
+                if (scrollerRef.current) {
+                  floatScrollRef.current = 0;
+                  scrollerRef.current.scrollTo({ top: 0, behavior: 'smooth' });
+                }
+                setActiveSentenceIdx(0);
+                activeSentenceIdxRef.current = 0;
+                setProgressPct(0);
+              }}
+              style={{
+                background: 'rgba(255,255,255,0.08)',
+                color: '#f2f0eb',
+                border: '1px solid rgba(255,255,255,0.16)',
+                borderRadius: 8,
+                height: 30,
+                padding: '0 10px',
+                cursor: 'pointer',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 5,
+                fontSize: 12,
+              }}
+            >
+              <RotateCcw size={12} /> Top
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setMirrored((m) => !m)}
+              style={{
+                background: mirrored ? '#d4c7ff' : 'rgba(255,255,255,0.08)',
+                color: mirrored ? '#191817' : '#f2f0eb',
+                border: '1px solid rgba(255,255,255,0.16)',
+                borderRadius: 8,
+                height: 30,
+                padding: '0 10px',
+                cursor: 'pointer',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 5,
+                fontSize: 12,
+              }}
+            >
+              <FlipHorizontal size={12} /> Mirror
+            </button>
+
+            {acts.length > 1 && (
+              <select
+                aria-label="Jump to section"
+                onChange={(e) => {
+                  const idx = Number(e.target.value);
+                  if (!Number.isNaN(idx)) {
+                    scrollToSentence(idx, true);
+                    setShowSettings(false);
+                  }
+                }}
+                defaultValue=""
+                style={{
+                  background: 'rgba(255,255,255,0.08)',
+                  color: '#f2f0eb',
+                  border: '1px solid rgba(255,255,255,0.16)',
+                  borderRadius: 8,
+                  height: 30,
+                  padding: '0 10px',
+                  fontSize: 12,
+                  maxWidth: isMobile ? '100%' : 180,
+                }}
+              >
+                <option value="" disabled style={{ background: '#171615' }}>
+                  Jump to section...
+                </option>
+                {acts.map((a, i) => (
+                  <option key={i} value={a.firstSentenceIdx} style={{ background: '#171615' }}>
+                    {a.title}
+                  </option>
+                ))}
+              </select>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Subtle 2px Progress Hairline */}
+      <div style={{ height: 2, background: 'rgba(255,255,255,0.07)', flexShrink: 0 }}>
         <div
           style={{
             width: `${progressPct}%`,
@@ -661,67 +773,45 @@ export default function TeleprompterModal({ script, onClose }) {
         />
       </div>
 
-      {/* Clean Left & Right Eye-Line Markers (Never cuts across letters!) */}
-      <div className="teleprompter-eye-markers" aria-hidden="true">
-        <span className="teleprompter-chevron-left">▸</span>
-        <span className="teleprompter-chevron-right">◂</span>
-      </div>
+      {/* Eye-Line Chevrons ONLY shown while Auto-Scroll is actively playing! */}
+      {playing && (
+        <div
+          className="teleprompter-eye-markers"
+          style={{ top: `${eyeRatio * 100}%` }}
+          aria-hidden="true"
+        >
+          <span className="teleprompter-chevron-left">▸</span>
+          <span className="teleprompter-chevron-right">◂</span>
+        </div>
+      )}
 
-      {/* Scrolling Teleprompter Viewport */}
+      {/* Pure Spoken Script Viewport — Effortless Thumb-Scroll & Auto-Scroll */}
       <div
         ref={scrollerRef}
         className="teleprompter-scroll-viewport"
         onScroll={handleManualScroll}
+        onClick={() => {
+          if (showSettings) setShowSettings(false);
+        }}
         style={{
           flex: 1,
           overflowY: 'auto',
-          padding: '34vh 8vw 58vh',
+          WebkitOverflowScrolling: 'touch',
+          overscrollBehavior: 'contain',
+          padding: isMobile ? '22px 18px 52vh' : '36px 8vw 54vh',
         }}
       >
-        <div ref={contentRef} style={{ maxWidth: 920, margin: '0 auto', fontSize, lineHeight: 1.58 }}>
-          <div style={{ fontSize: '0.48em', color: '#d4c7ff', marginBottom: 16, letterSpacing: '0.07em', opacity: 0.78 }}>
-            {script?.title} — Click any sentence to jump • Space to Play/Pause • ↑↓ WPM • ←→ Sentence
-          </div>
-
+        <div
+          ref={contentRef}
+          style={{
+            maxWidth: 860,
+            margin: '0 auto',
+            fontSize,
+            lineHeight: isMobile ? 1.62 : 1.58,
+            wordBreak: 'break-word',
+          }}
+        >
           {items.map((item) => {
-            if (item.kind === 'heading') {
-              return (
-                <div
-                  key={item.id}
-                  style={{
-                    margin: '1.15em 0 0.55em',
-                    padding: '8px 16px',
-                    borderRadius: 10,
-                    background: 'rgba(212, 199, 255, 0.14)',
-                    color: '#d4c7ff',
-                    fontSize: '0.62em',
-                    fontWeight: 700,
-                    letterSpacing: '0.06em',
-                    textTransform: 'uppercase',
-                  }}
-                >
-                  {item.text}
-                </div>
-              );
-            }
-
-            if (item.kind === 'ref') {
-              return (
-                <div
-                  key={item.id}
-                  style={{
-                    fontSize: '0.5em',
-                    color: '#eab965',
-                    margin: '0.15em 0 0.9em',
-                    fontWeight: 600,
-                    opacity: 0.9,
-                  }}
-                >
-                  {item.text}
-                </div>
-              );
-            }
-
             if (item.kind === 'arabic') {
               const isActive = item.sentenceIdx === activeSentenceIdx;
               const isPast = item.sentenceIdx < activeSentenceIdx;
@@ -731,17 +821,19 @@ export default function TeleprompterModal({ script, onClose }) {
                   ref={(el) => {
                     sentenceRefs.current[item.sentenceIdx] = el;
                   }}
-                  onClick={() => scrollToSentence(item.sentenceIdx, true)}
+                  onClick={() => {
+                    if (playing) scrollToSentence(item.sentenceIdx, true);
+                  }}
                   style={{
                     direction: 'rtl',
                     textAlign: 'right',
                     fontFamily: "'Amiri', serif",
                     fontSize: '1.22em',
                     color: '#4ade9b',
-                    margin: '0.6em 0',
-                    cursor: 'pointer',
-                    opacity: isActive ? 1 : isPast ? 0.35 : 0.65,
-                    transition: 'opacity 0.22s ease',
+                    margin: '0.65em 0',
+                    cursor: playing ? 'pointer' : 'text',
+                    opacity: !playing ? 1 : isActive ? 1 : isPast ? 0.45 : 0.78,
+                    transition: 'opacity 0.2s ease',
                   }}
                 >
                   {item.text}
@@ -749,48 +841,52 @@ export default function TeleprompterModal({ script, onClose }) {
               );
             }
 
-            // Paragraph or Blockquote rendered with individually trackable, clickable sentences!
             return (
               <p
                 key={item.id}
                 style={{
-                  margin: '0 0 0.85em',
+                  margin: '0 0 0.9em',
                   fontStyle: item.kind === 'blockquote' ? 'italic' : 'normal',
-                  borderLeft: item.kind === 'blockquote' ? '4px solid rgba(212, 199, 255, 0.45)' : 'none',
+                  borderLeft:
+                    item.kind === 'blockquote' ? '3px solid rgba(212, 199, 255, 0.42)' : 'none',
                   paddingLeft: item.kind === 'blockquote' ? '0.55em' : 0,
                 }}
               >
                 {item.sentences.map((seg) => {
-                  const isActive = seg.sentenceIdx === activeSentenceIdx;
-                  const isNext = seg.sentenceIdx === activeSentenceIdx + 1;
-                  const isPast = seg.sentenceIdx < activeSentenceIdx;
+                  const isActive = playing && seg.sentenceIdx === activeSentenceIdx;
+                  const isNext = playing && seg.sentenceIdx === activeSentenceIdx + 1;
+                  const isPast = playing && seg.sentenceIdx < activeSentenceIdx;
                   return (
                     <span
                       key={seg.sentenceIdx}
                       ref={(el) => {
                         sentenceRefs.current[seg.sentenceIdx] = el;
                       }}
-                      onClick={() => scrollToSentence(seg.sentenceIdx, true)}
+                      onClick={() => {
+                        if (playing) scrollToSentence(seg.sentenceIdx, true);
+                      }}
                       style={{
-                        cursor: 'pointer',
+                        cursor: playing ? 'pointer' : 'text',
                         borderRadius: 6,
                         padding: isActive ? '2px 4px' : undefined,
                         background: isActive ? 'rgba(212, 199, 255, 0.16)' : 'transparent',
-                        color: isActive
+                        color: !playing
+                          ? '#f5f3ee'
+                          : isActive
                           ? '#ffffff'
                           : isPast
-                          ? 'rgba(245, 243, 238, 0.32)'
+                          ? 'rgba(245, 243, 238, 0.46)'
                           : isNext
-                          ? 'rgba(245, 243, 238, 0.78)'
-                          : 'rgba(245, 243, 238, 0.56)',
-                        transition: 'color 0.22s ease, background-color 0.22s ease',
+                          ? 'rgba(245, 243, 238, 0.88)'
+                          : 'rgba(245, 243, 238, 0.72)',
+                        transition: 'color 0.2s ease, background-color 0.2s ease',
                       }}
                     >
                       {seg.runs.map((r, rIdx) => (
                         <span
                           key={rIdx}
                           style={{
-                            fontWeight: r.bold ? 750 : 460,
+                            fontWeight: r.bold ? 700 : 460,
                             fontStyle: r.italic ? 'italic' : undefined,
                           }}
                         >

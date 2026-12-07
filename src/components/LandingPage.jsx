@@ -20,7 +20,7 @@ export default function LandingPage({
   return (
     <div>
       {/* HERO SECTION — Serene Golden Hour Canvas + Clean Motion Graphic */}
-      <section style={{ padding: '64px 0 84px' }}>
+      <section className="sh-hero-section" style={{ padding: '64px 0 84px' }}>
         <div className="sh-container">
           <div style={{ maxWidth: 760, margin: '0 auto', textAlign: 'center' }}>
             <h1 className="sh-display">
@@ -85,7 +85,7 @@ export default function LandingPage({
           <div
             style={{
               display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))',
+              gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 260px), 1fr))',
               gap: 16,
             }}
           >
@@ -148,8 +148,8 @@ export default function LandingPage({
           <div
             style={{
               display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))',
-              gap: 48,
+              gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 300px), 1fr))',
+              gap: 40,
               alignItems: 'center',
             }}
           >

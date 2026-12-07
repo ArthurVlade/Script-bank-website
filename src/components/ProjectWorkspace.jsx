@@ -834,35 +834,36 @@ export default function ProjectWorkspace({
           {/* Clean Progressive-Disclosure Workspace Action Bar */}
           {activeScript && (
             <div
-              className="ws-toolbar"
+              className="ws-toolbar ws-primary-toolbar"
               style={{
-                padding: '12px 24px',
+                padding: '10px 20px',
                 background: 'var(--bg-card)',
                 borderBottom: '1px solid var(--border-hairline)',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'space-between',
-                gap: 12,
+                gap: 8,
                 flexWrap: 'wrap',
               }}
             >
               {/* Left: Open Sub-Tabs Drawer Button + Quick Prev/Next + Format Picker + Mode Switcher */}
-              <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-                <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+              <div className="ws-primary-left" style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', minWidth: 0 }}>
+                <div style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}>
                   <button
                     type="button"
-                    className={showScriptsDrawer ? 'sh-btn-lilac' : 'sh-btn-outline'}
+                    className={`${showScriptsDrawer ? 'sh-btn-lilac' : 'sh-btn-outline'} ws-mobile-compact-btn`}
                     onClick={() => setShowScriptsDrawer((v) => !v)}
-                    style={{ height: 36, padding: '0 12px', gap: 7, fontWeight: 600 }}
-                    title="Open or close the list of scripts in this project"
+                    style={{ height: 36, padding: '0 10px', gap: 5, fontWeight: 600 }}
+                    title="Open or close the list of series and scripts in this project"
                   >
-                    {showScriptsDrawer ? <PanelLeftClose size={15} /> : <PanelLeftOpen size={15} />}
-                    <span>Series &amp; Scripts</span>
+                    {showScriptsDrawer ? <PanelLeftClose size={14} /> : <PanelLeftOpen size={14} />}
+                    <span className="hide-mobile">Series &amp; Scripts</span>
+                    <span className="show-mobile-inline hide-xs">Series</span>
                     <span
                       className="sh-tabular"
                       style={{
-                        fontSize: 11.5,
-                        padding: '1px 7px',
+                        fontSize: 11,
+                        padding: '1px 5px',
                         borderRadius: 999,
                         background: showScriptsDrawer ? 'rgba(255,255,255,0.55)' : 'var(--bg-canvas)',
                         border: '1px solid var(--border-hairline)',
@@ -876,7 +877,7 @@ export default function ProjectWorkspace({
                   {seriesGroups.length > 1 && activeSeriesName && (
                     <button
                       type="button"
-                      className="sh-btn-ghost"
+                      className="sh-btn-ghost hide-mobile"
                       onClick={() => setShowScriptsDrawer(true)}
                       title={`Active Series: ${activeSeriesName} — click to browse all ${seriesGroups.length} series`}
                       style={{
@@ -902,21 +903,21 @@ export default function ProjectWorkspace({
                     <div style={{ display: 'inline-flex', alignItems: 'center', gap: 2 }}>
                       <button
                         type="button"
-                        className="sh-btn-outline"
+                        className="sh-btn-outline ws-mobile-icon-btn"
                         onClick={() => goRelativeScript(-1)}
                         aria-label="Previous script"
                         title="Previous script"
-                        style={{ height: 36, width: 32, padding: 0 }}
+                        style={{ height: 36, width: 30, padding: 0 }}
                       >
                         <ChevronLeft size={15} />
                       </button>
                       <button
                         type="button"
-                        className="sh-btn-outline"
+                        className="sh-btn-outline ws-mobile-icon-btn"
                         onClick={() => goRelativeScript(1)}
                         aria-label="Next script"
                         title="Next script"
-                        style={{ height: 36, width: 32, padding: 0 }}
+                        style={{ height: 36, width: 30, padding: 0 }}
                       >
                         <ChevronRight size={15} />
                       </button>
@@ -924,10 +925,10 @@ export default function ProjectWorkspace({
                   )}
                 </div>
 
-                {/* Prominent Design & Formatting Toggle right inside the Script Panel */}
+                {/* Prominent Design & Formatting Toggle (Tucked cleanly into Options on phones) */}
                 <button
                   type="button"
-                  className={showDesignPanel ? 'sh-btn-lilac' : 'sh-btn-outline'}
+                  className={`${showDesignPanel ? 'sh-btn-lilac' : 'sh-btn-outline'} hide-mobile`}
                   onClick={() => {
                     setShowDesignPanel((v) => !v);
                     setShowOptionsMenu(false);
@@ -945,10 +946,11 @@ export default function ProjectWorkspace({
                   {showDesignPanel ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
                 </button>
 
-                {/* Clear Simple Mode vs Studio Mode Switcher */}
+                {/* Clear Simple Mode vs Studio Mode Switcher (Tucked into Options on phones) */}
                 <div
                   role="group"
                   aria-label="Workspace interface mode"
+                  className="hide-mobile"
                   style={{
                     display: 'inline-flex',
                     padding: 3,
@@ -994,23 +996,36 @@ export default function ProjectWorkspace({
                 </div>
               </div>
 
-              {/* Right: Clean Actions tailored to Simple vs Studio Mode */}
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+              {/* Right: Clean Actions tailored to Mobile, Simple & Studio Modes */}
+              <div className="ws-primary-right" style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                {/* 1-Tap Fullscreen Pure-Script Teleprompter Button — Always Accessible on Mobile & Desktop! */}
                 <button
                   type="button"
-                  className={copiedLinkId === activeScript.id ? 'sh-btn-lilac' : 'sh-btn-outline'}
-                  style={{ height: 36, padding: '0 12px', gap: 6, fontWeight: 600 }}
+                  className="sh-btn-wine sh-btn-wine-sm ws-mobile-compact-btn"
+                  style={{ height: 36, padding: '0 11px', gap: 5, fontWeight: 600 }}
+                  onClick={() => setShowTeleprompter(true)}
+                  title="Open distraction-free pure-script Teleprompter"
+                >
+                  <Play size={13} />
+                  <span>Prompter</span>
+                </button>
+
+                <button
+                  type="button"
+                  className={`${copiedLinkId === activeScript.id ? 'sh-btn-lilac' : 'sh-btn-outline'} ws-mobile-icon-only`}
+                  style={{ height: 36, padding: '0 10px', gap: 6, fontWeight: 600 }}
                   onClick={() => handleCopyClientLink(activeScript)}
+                  aria-label="Copy direct script link"
                   title="Copy a direct URL that opens this exact script immediately for your client"
                 >
                   {copiedLinkId === activeScript.id ? <Check size={14} /> : <Link2 size={14} />}
-                  <span>{copiedLinkId === activeScript.id ? 'Link Copied' : 'Copy Link'}</span>
+                  <span className="hide-mobile">{copiedLinkId === activeScript.id ? 'Link Copied' : 'Copy Link'}</span>
                 </button>
 
                 {!isSharedSnapshot && (
                   <button
                     type="button"
-                    className={editMode ? 'sh-btn-lilac' : 'sh-btn-outline'}
+                    className={`${editMode ? 'sh-btn-lilac' : 'sh-btn-outline'} hide-mobile`}
                     style={{ height: 36 }}
                     onClick={() => setEditMode((v) => !v)}
                   >
@@ -1019,22 +1034,13 @@ export default function ProjectWorkspace({
                   </button>
                 )}
 
-                {/* In Studio Mode, expose direct Broadcast Tools right on the bar */}
+                {/* In Studio Mode on Desktop, expose Backups & Export right on the bar */}
                 {isStudio && (
                   <>
-                    <button
-                      type="button"
-                      className="sh-btn-outline"
-                      onClick={() => setShowTeleprompter(true)}
-                    >
-                      <Play size={14} />
-                      <span>Teleprompter</span>
-                    </button>
-
                     {!isSharedSnapshot && (
                       <button
                         type="button"
-                        className="sh-btn-outline"
+                        className="sh-btn-outline hide-mobile"
                         onClick={() => setShowBackupVault(true)}
                       >
                         <History size={14} />
@@ -1044,7 +1050,7 @@ export default function ProjectWorkspace({
 
                     <button
                       type="button"
-                      className="sh-btn-wine sh-btn-wine-sm"
+                      className="sh-btn-outline hide-mobile"
                       onClick={() => downloadScriptDocx(activeScript, activeScript.activeStyle)}
                     >
                       <Download size={14} />
@@ -1053,194 +1059,243 @@ export default function ProjectWorkspace({
                   </>
                 )}
 
-                {/* In Simple Mode, keep ONLY Backups + a clear descriptive Options Menu! */}
-                {!isStudio && (
-                  <>
-                    {!isSharedSnapshot && (
-                      <button
-                        type="button"
-                        className="sh-btn-outline"
-                        onClick={() => setShowBackupVault(true)}
-                        title="Every change creates an automatic backup snapshot"
-                      >
-                        <History size={14} />
-                        <span className="sh-tabular">Backups ({activeScript.backupCount || 1})</span>
-                      </button>
-                    )}
+                {/* Backups on Desktop Simple Mode + Mobile-Safe Options Sheet (Always visible on mobile, plus Simple Mode desktop) */}
+                {!isStudio && !isSharedSnapshot && (
+                  <button
+                    type="button"
+                    className="sh-btn-outline hide-mobile"
+                    onClick={() => setShowBackupVault(true)}
+                    title="Every change creates an automatic backup snapshot"
+                  >
+                    <History size={14} />
+                    <span className="sh-tabular">Backups ({activeScript.backupCount || 1})</span>
+                  </button>
+                )}
 
-                    <div ref={optionsMenuRef} style={{ position: 'relative' }}>
-                      <button
-                        type="button"
-                        className="sh-btn-outline"
-                        onClick={() => setShowOptionsMenu((v) => !v)}
-                      >
-                        <MoreHorizontal size={15} />
-                        <span>Options</span>
-                      </button>
+                <div
+                  ref={optionsMenuRef}
+                  className={isStudio ? 'show-mobile-block' : undefined}
+                  style={{ position: 'relative' }}
+                >
+                  <button
+                    type="button"
+                    className="sh-btn-outline ws-mobile-icon-only"
+                    onClick={() => setShowOptionsMenu((v) => !v)}
+                    aria-label="More script options"
+                    style={{ height: 36, padding: '0 10px', gap: 6 }}
+                  >
+                    <MoreHorizontal size={15} />
+                    <span className="hide-mobile">Options</span>
+                  </button>
 
-                      {showOptionsMenu && (
-                        <div className="sh-popover" style={{ right: 0, width: 320 }}>
-                          <div className="sh-popover-header">
-                            <div style={{ fontWeight: 650, fontSize: 13 }}>Script Options</div>
+                  {showOptionsMenu && (
+                    <>
+                      <div
+                        className="sh-popover-backdrop"
+                        onClick={() => setShowOptionsMenu(false)}
+                        aria-hidden="true"
+                      />
+                      <div className="sh-popover ws-options-popover">
+                        <div className="sh-popover-header" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                          <div>
+                            <div style={{ fontWeight: 650, fontSize: 13.5 }}>Script Tools &amp; Options</div>
                             <div className="sh-caption">
-                              Tools stay tucked here until you need them.
+                              Formatting, editing, backups &amp; downloads.
                             </div>
                           </div>
+                          <button
+                            type="button"
+                            className="sh-btn-ghost show-mobile-inline"
+                            onClick={() => setShowOptionsMenu(false)}
+                            style={{ padding: 4 }}
+                            aria-label="Close options"
+                          >
+                            <X size={16} />
+                          </button>
+                        </div>
 
-                          <div style={{ display: 'flex', flexDirection: 'column', gap: 3, padding: 6 }}>
-                            <button
-                              type="button"
-                              className="sh-popover-item"
-                              onClick={() => {
-                                setShowOptionsMenu(false);
-                                setShowTeleprompter(true);
-                              }}
-                            >
-                              <div className="sh-popover-icon"><Play size={15} /></div>
-                              <div>
-                                <div style={{ fontWeight: 600, fontSize: 13.5 }}>Start Teleprompter</div>
-                                <div className="sh-caption">Fullscreen scrolling reader with speed &amp; mirror controls.</div>
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 3, padding: 6 }}>
+                          <button
+                            type="button"
+                            className="sh-popover-item"
+                            onClick={() => {
+                              setShowOptionsMenu(false);
+                              setShowTeleprompter(true);
+                            }}
+                          >
+                            <div className="sh-popover-icon"><Play size={15} /></div>
+                            <div>
+                              <div style={{ fontWeight: 600, fontSize: 13.5 }}>Fullscreen Teleprompter</div>
+                              <div className="sh-caption">Pure spoken script only — scroll naturally or auto-scroll.</div>
+                            </div>
+                          </button>
+
+                          <button
+                            type="button"
+                            className="sh-popover-item"
+                            onClick={() => {
+                              setShowOptionsMenu(false);
+                              setShowDesignPanel((v) => !v);
+                            }}
+                          >
+                            <div className="sh-popover-icon"><Palette size={15} /></div>
+                            <div>
+                              <div style={{ fontWeight: 600, fontSize: 13.5 }}>
+                                {showDesignPanel ? 'Hide Design & Formatting' : 'Design & Formatting'}
                               </div>
-                            </button>
+                              <div className="sh-caption">Customize typeface, text size, spacing &amp; colors.</div>
+                            </div>
+                          </button>
 
+                          {!isSharedSnapshot && (
                             <button
                               type="button"
-                              className="sh-popover-item"
+                              className="sh-popover-item show-mobile-flex"
                               onClick={() => {
                                 setShowOptionsMenu(false);
-                                setShowDesignPanel((v) => !v);
+                                setEditMode((v) => !v);
                               }}
                             >
-                              <div className="sh-popover-icon"><Palette size={15} /></div>
+                              <div className="sh-popover-icon">{editMode ? <Eye size={15} /> : <Edit3 size={15} />}</div>
                               <div>
                                 <div style={{ fontWeight: 600, fontSize: 13.5 }}>
-                                  {showDesignPanel ? 'Hide Design & Formatting' : 'Design & Formatting'}
+                                  {editMode ? 'Finish Editing Script' : 'Edit Script Text'}
                                 </div>
-                                <div className="sh-caption">Customize typeface, size, spacing, page width, colors &amp; cues.</div>
+                                <div className="sh-caption">Tap any paragraph to edit with automatic backup.</div>
                               </div>
                             </button>
+                          )}
 
+                          {!isSharedSnapshot && (
                             <button
                               type="button"
-                              className="sh-popover-item"
+                              className="sh-popover-item show-mobile-flex"
                               onClick={() => {
                                 setShowOptionsMenu(false);
-                                downloadScriptDocx(activeScript, activeScript.activeStyle);
+                                setShowBackupVault(true);
                               }}
                             >
-                              <div className="sh-popover-icon"><Download size={15} /></div>
+                              <div className="sh-popover-icon"><History size={15} /></div>
                               <div>
-                                <div style={{ fontWeight: 600, fontSize: 13.5 }}>Export Styled .DOCX</div>
-                                <div className="sh-caption">Download this script formatted as {currentStyleObj.short}.</div>
-                              </div>
-                            </button>
-
-                            <button
-                              type="button"
-                              className="sh-popover-item"
-                              onClick={() => {
-                                setShowOptionsMenu(false);
-                                downloadScriptMarkdown(activeScript);
-                              }}
-                            >
-                              <div className="sh-popover-icon"><FileText size={15} /></div>
-                              <div>
-                                <div style={{ fontWeight: 600, fontSize: 13.5 }}>Export Clean Markdown (.MD)</div>
-                                <div className="sh-caption">Plain-text copy with headings and citations preserved.</div>
-                              </div>
-                            </button>
-
-                            <button
-                              type="button"
-                              className="sh-popover-item"
-                              onClick={() => {
-                                setShowOptionsMenu(false);
-                                window.print();
-                              }}
-                            >
-                              <div className="sh-popover-icon"><Printer size={15} /></div>
-                              <div>
-                                <div style={{ fontWeight: 600, fontSize: 13.5 }}>Print or Save PDF</div>
-                                <div className="sh-caption">Clean page-ready print layout without UI chrome.</div>
-                              </div>
-                            </button>
-                          </div>
-
-                          {/* Opt-In Advanced Settings Toggle inside Simple Mode */}
-                          <div style={{ padding: '10px 12px', borderTop: '1px solid var(--border-hairline)', background: 'var(--bg-canvas)' }}>
-                            <label
-                              style={{
-                                display: 'flex',
-                                alignItems: 'flex-start',
-                                gap: 10,
-                                cursor: 'pointer',
-                                fontSize: 13,
-                              }}
-                            >
-                              <input
-                                type="checkbox"
-                                checked={showAdvancedInSimple}
-                                onChange={(e) => setShowAdvancedInSimple(e.target.checked)}
-                                style={{ marginTop: 3 }}
-                              />
-                              <div>
-                                <div style={{ fontWeight: 600 }}>Show Advanced Settings</div>
-                                <div className="sh-caption">
-                                  Reveals quick word count, runtime stats &amp; full-bank export right below the style bar.
+                                <div style={{ fontWeight: 600, fontSize: 13.5 }}>
+                                  Version Backups ({activeScript.backupCount || 1})
                                 </div>
+                                <div className="sh-caption">Compare diffs or restore previous versions.</div>
                               </div>
-                            </label>
-                          </div>
+                            </button>
+                          )}
+
+                          <button
+                            type="button"
+                            className="sh-popover-item"
+                            onClick={() => {
+                              setShowOptionsMenu(false);
+                              downloadScriptDocx(activeScript, activeScript.activeStyle);
+                            }}
+                          >
+                            <div className="sh-popover-icon"><Download size={15} /></div>
+                            <div>
+                              <div style={{ fontWeight: 600, fontSize: 13.5 }}>Export Styled .DOCX</div>
+                              <div className="sh-caption">Download this script formatted as {currentStyleObj.short}.</div>
+                            </div>
+                          </button>
+
+                          <button
+                            type="button"
+                            className="sh-popover-item"
+                            onClick={() => {
+                              setShowOptionsMenu(false);
+                              downloadScriptMarkdown(activeScript);
+                            }}
+                          >
+                            <div className="sh-popover-icon"><FileText size={15} /></div>
+                            <div>
+                              <div style={{ fontWeight: 600, fontSize: 13.5 }}>Export Clean Markdown (.MD)</div>
+                              <div className="sh-caption">Plain-text copy with headings and citations preserved.</div>
+                            </div>
+                          </button>
+
+                          <button
+                            type="button"
+                            className="sh-popover-item"
+                            onClick={() => {
+                              setShowOptionsMenu(false);
+                              window.print();
+                            }}
+                          >
+                            <div className="sh-popover-icon"><Printer size={15} /></div>
+                            <div>
+                              <div style={{ fontWeight: 600, fontSize: 13.5 }}>Print or Save PDF</div>
+                              <div className="sh-caption">Clean page-ready print layout without UI chrome.</div>
+                            </div>
+                          </button>
                         </div>
-                      )}
-                    </div>
-                  </>
-                )}
+
+                        {/* Opt-In Advanced Settings Toggle */}
+                        <div style={{ padding: '10px 12px', borderTop: '1px solid var(--border-hairline)', background: 'var(--bg-canvas)' }}>
+                          <label
+                            style={{
+                              display: 'flex',
+                              alignItems: 'flex-start',
+                              gap: 10,
+                              cursor: 'pointer',
+                              fontSize: 13,
+                            }}
+                          >
+                            <input
+                              type="checkbox"
+                              checked={showAdvancedInSimple}
+                              onChange={(e) => setShowAdvancedInSimple(e.target.checked)}
+                              style={{ marginTop: 3 }}
+                            />
+                            <div>
+                              <div style={{ fontWeight: 600 }}>Show Word Count &amp; Runtime Bar</div>
+                              <div className="sh-caption">
+                                Reveals spoken word count, runtime stats &amp; full-bank export.
+                              </div>
+                            </div>
+                          </label>
+                        </div>
+                      </div>
+                    </>
+                  )}
+                </div>
               </div>
             </div>
           )}
 
           {/* ====================================================================
-              DIRECT IN-PANEL SCRIPT STYLE & FORMAT SELECTOR BAR
+              DIRECT IN-PANEL SCRIPT STYLE & FORMAT SELECTOR BAR (Single-Row Swipeable on Mobile!)
              ==================================================================== */}
           {activeScript && (
             <div
-              className="ws-toolbar"
+              className="ws-toolbar ws-style-toolbar"
               style={{
-                padding: '10px 24px',
+                padding: '8px 20px',
                 background: 'var(--bg-card-alt)',
                 borderBottom: '1px solid var(--border-hairline)',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'space-between',
-                gap: 12,
-                flexWrap: 'wrap',
+                gap: 10,
               }}
             >
-              <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+              <div className="ws-style-scroll-wrap">
                 <span
+                  className="hide-mobile"
                   style={{
                     fontSize: 11.5,
                     fontWeight: 700,
                     letterSpacing: '0.06em',
                     textTransform: 'uppercase',
                     color: 'var(--text-secondary)',
+                    flexShrink: 0,
                   }}
                 >
                   Script Style:
                 </span>
 
-                <div
-                  style={{
-                    display: 'inline-flex',
-                    flexWrap: 'wrap',
-                    gap: 4,
-                    padding: 3,
-                    borderRadius: 10,
-                    background: 'var(--bg-canvas)',
-                    border: '1px solid var(--border-hairline)',
-                  }}
-                >
+                <div className="ws-style-pills-group">
                   {SCRIPT_STYLES.map((st) => {
                     const selected = currentStyleObj.id === st.id;
                     return (
@@ -1258,6 +1313,8 @@ export default function ProjectWorkspace({
                           fontSize: 12.5,
                           fontWeight: selected ? 650 : 500,
                           cursor: 'pointer',
+                          whiteSpace: 'nowrap',
+                          flexShrink: 0,
                           transition: 'all 0.14s ease',
                         }}
                       >
@@ -1268,7 +1325,7 @@ export default function ProjectWorkspace({
                 </div>
               </div>
 
-              <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+              <div className="hide-mobile" style={{ display: 'flex', alignItems: 'center', gap: 10, flexShrink: 0 }}>
                 {scripts.length > 1 && (isStudio || showDesignPanel || showAdvancedInSimple) && (
                   <button
                     type="button"

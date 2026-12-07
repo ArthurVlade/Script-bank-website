@@ -16,6 +16,9 @@ import {
 const INLINE_CITATION_REGEX =
   /(\(\s*(?:Qur['’]?an\s*[-—:,]?\s*)?(?:Surah|Sura|Surat)\s+[A-Za-z'’\-]+(?:\s+[A-Za-z'’\-]+){0,3}[,\s]+\d{1,3}:\d{1,3}(?:[-–]\d{1,3})?\s*\)|(?:Surah|Sura|Surat)\s+[A-Za-z'’\-]+(?:\s+[A-Za-z'’\-]+){0,3}\s*(?:\(\s*\d{1,3}:\d{1,3}(?:[-–]\d{1,3})?\s*\)|,\s*\d{1,3}:\d{1,3}(?:[-–]\d{1,3})?)|(?:Sahih\s+al-Bukhari|Sahih\s+Muslim|Sunan\s+Abi\s+Dawud|Jami['’]?\s+at-Tirmidhi|Sunan\s+an-Nasa['’]?i|Sunan\s+Ibn\s+Majah|Musnad\s+Ahmad)\s*(?:\(\s*(?:Hadith\s+)?\d{1,5}(?:[-–&,;\s]+\d{1,5})*\s*\)|,\s*(?:[Hh]adith\s+)?\d{1,5}(?:[-–&,;\s]+\d{1,5})*))/gi;
 
+const APPENDIX_HEADING_RE =
+  /^(?:REFERENCES|PRIMARY\s+SOURCES|FACT[\-\s]?CHECK|APPENDIX|SOURCES|METADATA|FORENSIC\s+MEDIA|SEO\s*&\s*PACKAGING|PRODUCTION\s+NOTES|BIBLIOGRAPHY|CASE\s+DOSSIER|B[\-\s]?ROLL|PACKAGING\s+SNAPSHOT|YOUTUBE\s+PACKAGING)/i;
+
 function renderTextWithCitations(text, highlightCitations) {
   if (!highlightCitations || !text) return text;
   const parts = text.split(INLINE_CITATION_REGEX);
@@ -164,7 +167,37 @@ export default function ScriptRenderer({
   }, [readerPrefs?.fontFamily]);
 
   const blocks = script?.blocks || [];
-  const showCues = activeStyle === 'teleprompter' ? readerPrefs.showCuesInTeleprompter : readerPrefs.showCues;
+  const isPureTeleprompter = activeStyle === 'teleprompter' && !editMode;
+  const showCues = activeStyle === 'teleprompter' ? false : readerPrefs.showCues;
+  const effectiveHighlightCitations = isPureTeleprompter ? false : readerPrefs.highlightCitations;
+
+  // Filter blocks cleanly so Teleprompter style renders ONLY pure spoken script (zero tables, cues, ref bars, headings, or appendices)
+  const visibleBlocks = useMemo(() => {
+    if (!isPureTeleprompter) {
+      return blocks.map((blk, idx) => ({ blk, idx }));
+    }
+    const out = [];
+    let inAppendix = false;
+    blocks.forEach((blk, idx) => {
+      if (blk.type === 'section_heading' || blk.type === 'sub_heading') {
+        const clean = (blk.cleanHeading || blk.text || '').trim();
+        if (APPENDIX_HEADING_RE.test(clean)) {
+          inAppendix = true;
+        }
+        return;
+      }
+      if (inAppendix) return;
+      if (
+        blk.type === 'paragraph' ||
+        blk.type === 'blockquote' ||
+        blk.type === 'arabic_quote' ||
+        blk.type === 'list_item'
+      ) {
+        out.push({ blk, idx });
+      }
+    });
+    return out;
+  }, [blocks, isPureTeleprompter]);
 
   const startEditBlock = (blk) => {
     setEditingBlockId(blk.id);
@@ -271,32 +304,35 @@ export default function ScriptRenderer({
         '--reader-max-width': activeStyle === 'av_two_column' ? '1040px' : `${readerPrefs.maxWidth}px`,
       }}
     >
-      {/* Kicker Eyebrow */}
-      <div
-        style={{
-          fontFamily: "'Inter', sans-serif",
-          fontSize: 11.5,
-          fontWeight: 700,
-          letterSpacing: '0.08em',
-          textTransform: 'uppercase',
-          color: effectiveTheme === 'adnan' ? 'var(--script-gold)' : 'var(--theme-accent-main)',
-          marginBottom: 8,
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          gap: 12,
-        }}
-      >
-        <span>
-          {script.kicker ||
-            `DOCUMENTARY SCRIPT • ${activeStyle.toUpperCase().replace(/_/g, ' ')}`}
-        </span>
-        {!simpleMode && (
-          <span className="sh-tabular" style={{ color: 'var(--text-secondary)', fontWeight: 500 }}>
-            Tab #{String(script.num || 1).padStart(2, '0')} • AST {script.integrityHash?.slice(0, 8)}
+      {/* Kicker Eyebrow — hidden in pure Teleprompter mode for zero distraction */}
+      {!isPureTeleprompter && (
+        <div
+          style={{
+            fontFamily: "'Inter', sans-serif",
+            fontSize: 11.5,
+            fontWeight: 700,
+            letterSpacing: '0.08em',
+            textTransform: 'uppercase',
+            color: effectiveTheme === 'adnan' ? 'var(--script-gold)' : 'var(--theme-accent-main)',
+            marginBottom: 8,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 12,
+            flexWrap: 'wrap',
+          }}
+        >
+          <span>
+            {script.kicker ||
+              `DOCUMENTARY SCRIPT • ${activeStyle.toUpperCase().replace(/_/g, ' ')}`}
           </span>
-        )}
-      </div>
+          {!simpleMode && (
+            <span className="sh-tabular" style={{ color: 'var(--text-secondary)', fontWeight: 500 }}>
+              Tab #{String(script.num || 1).padStart(2, '0')} • AST {script.integrityHash?.slice(0, 8)}
+            </span>
+          )}
+        </div>
+      )}
 
       {/* Script Main Title */}
       {editingTitle ? (
@@ -402,15 +438,15 @@ export default function ScriptRenderer({
               {script.metaRows.map(([k, v], mIdx) => (
                 <div
                   key={`${k}_${mIdx}`}
+                  className="sc-meta-row"
                   style={{
-                    display: 'grid',
-                    gridTemplateColumns: 'minmax(160px, 230px) 1fr',
                     borderBottom:
                       mIdx < script.metaRows.length - 1 ? '1px solid var(--border-hairline)' : 'none',
                     fontSize: 13,
                   }}
                 >
                   <div
+                    className="sc-meta-key"
                     style={{
                       padding: '8px 14px',
                       background: 'var(--theme-accent-tint)',
@@ -420,7 +456,7 @@ export default function ScriptRenderer({
                   >
                     {k}
                   </div>
-                  <div style={{ padding: '8px 14px', background: 'var(--bg-card)' }}>{v}</div>
+                  <div className="sc-meta-val" style={{ padding: '8px 14px', background: 'var(--bg-card)', wordBreak: 'break-word' }}>{v}</div>
                 </div>
               ))}
             </div>
@@ -532,7 +568,7 @@ export default function ScriptRenderer({
                         runs={blk.runs}
                         fallbackText={blk.text}
                         activeStyle={activeStyle}
-                        highlightCitations={readerPrefs.highlightCitations}
+                        highlightCitations={effectiveHighlightCitations}
                       />
                     </blockquote>
                   ) : (
@@ -541,7 +577,7 @@ export default function ScriptRenderer({
                         runs={blk.runs}
                         fallbackText={blk.text}
                         activeStyle={activeStyle}
-                        highlightCitations={readerPrefs.highlightCitations}
+                        highlightCitations={effectiveHighlightCitations}
                       />
                     </div>
                   )}
@@ -555,7 +591,7 @@ export default function ScriptRenderer({
            LINEAR STUDIO FORMATS (Original, Editorial, Teleprompter, Screenplay, Dossier)
            ==================================================================== */
         <div>
-          {blocks.map((blk, blkIdx) => {
+          {visibleBlocks.map(({ blk, idx: blkIdx }) => {
             const btype = blk.type;
             const isHighlighted = highlightedBlockId === blk.id;
 
@@ -820,7 +856,7 @@ export default function ScriptRenderer({
                         runs={blk.runs}
                         fallbackText={blk.text}
                         activeStyle={activeStyle}
-                        highlightCitations={readerPrefs.highlightCitations}
+                        highlightCitations={effectiveHighlightCitations}
                       />
                     </div>
                   </div>
