@@ -161,27 +161,35 @@ async function ensureSeedIndex() {
   seedPromise = (async () => {
     const existing = await idbGet(STORE_META, 'projects_index');
     if (existing && Array.isArray(existing) && existing.length > 0) {
-      // Softly hydrate seriesCount from /seed/index.json for returning visitors without overwriting edits
-      if (existing.some((p) => typeof p.seriesCount !== 'number')) {
-        try {
-          const res = await fetch('/seed/index.json');
-          const ct = (res.headers.get('content-type') || '').toLowerCase();
-          if (res.ok && ct.includes('application/json')) {
-            const fresh = await res.json();
-            const byId = new Map(fresh.map((f) => [f.id, f]));
-            let changed = false;
-            for (const item of existing) {
-              const seedItem = byId.get(item.id);
-              if (seedItem && typeof seedItem.seriesCount === 'number' && typeof item.seriesCount !== 'number') {
-                item.seriesCount = seedItem.seriesCount;
-                changed = true;
-              }
+      // Softly sync newly added seed scripts/series counts from /seed/index.json for returning visitors
+      try {
+        const res = await fetch('/seed/index.json');
+        const ct = (res.headers.get('content-type') || '').toLowerCase();
+        if (res.ok && ct.includes('application/json')) {
+          const fresh = await res.json();
+          const byId = new Map(fresh.map((f) => [f.id, f]));
+          let changed = false;
+          for (const item of existing) {
+            const seedItem = byId.get(item.id);
+            if (!seedItem) continue;
+            if (typeof item.seriesCount !== 'number' && typeof seedItem.seriesCount === 'number') {
+              item.seriesCount = seedItem.seriesCount;
+              changed = true;
             }
-            if (changed) await idbPut(STORE_META, existing, 'projects_index');
+            if ((seedItem.scriptCount || 0) > (item.scriptCount || 0)) {
+              item.scriptCount = seedItem.scriptCount;
+              item.seriesCount = seedItem.seriesCount;
+              item.totalSpokenWords = seedItem.totalSpokenWords;
+              item.totalRuntime175Min = seedItem.totalRuntime175Min;
+              item.totalRuntime150Min = seedItem.totalRuntime150Min;
+              item.description = seedItem.description || item.description;
+              changed = true;
+            }
           }
-        } catch {
-          // Ignore network fallback if offline
+          if (changed) await idbPut(STORE_META, existing, 'projects_index');
         }
+      } catch {
+        // Ignore network fallback if offline
       }
       return existing;
     }
@@ -210,26 +218,39 @@ async function saveProjectAndSyncIndex(proj) {
 async function ensureProjectLoaded(projectId) {
   let proj = await idbGet(STORE_PROJECTS, projectId);
   if (proj) {
-    // Non-destructively hydrate missing `series` tags from static seed bundle for cached browsers
-    const missingSeries = (proj.scripts || []).some((s) => !s.series);
-    if (missingSeries) {
-      const seeded = await fetchStaticSeedProject(projectId);
-      if (seeded && Array.isArray(seeded.scripts)) {
-        const byId = new Map(seeded.scripts.map((s) => [s.id, s]));
-        const bySlug = new Map(seeded.scripts.map((s) => [s.slug, s]));
-        let hydrated = false;
-        for (const sc of proj.scripts || []) {
-          if (!sc.series) {
-            const match = byId.get(sc.id) || (sc.slug ? bySlug.get(sc.slug) : null);
-            if (match?.series) {
-              sc.series = match.series;
-              hydrated = true;
-            }
+    // Non-destructively hydrate missing `series` tags AND merge any newly published seed scripts
+    const seeded = await fetchStaticSeedProject(projectId);
+    if (seeded && Array.isArray(seeded.scripts)) {
+      const byId = new Map(seeded.scripts.map((s) => [s.id, s]));
+      const bySlug = new Map(seeded.scripts.map((s) => [s.slug, s]));
+      const existingIds = new Set((proj.scripts || []).map((s) => s.id));
+      const existingSlugs = new Set((proj.scripts || []).map((s) => s.slug).filter(Boolean));
+      let mutated = false;
+
+      for (const sc of proj.scripts || []) {
+        if (!sc.series) {
+          const match = byId.get(sc.id) || (sc.slug ? bySlug.get(sc.slug) : null);
+          if (match?.series) {
+            sc.series = match.series;
+            mutated = true;
           }
         }
-        if (hydrated) {
-          await idbPut(STORE_PROJECTS, proj);
+      }
+
+      for (const seedSc of seeded.scripts) {
+        if (!existingIds.has(seedSc.id) && !(seedSc.slug && existingSlugs.has(seedSc.slug))) {
+          proj.scripts = [...(proj.scripts || []), deepClone(seedSc)];
+          mutated = true;
         }
+      }
+
+      if (mutated) {
+        proj.scripts.forEach((s, i) => {
+          s.num = i + 1;
+        });
+        if (seeded.description) proj.description = seeded.description;
+        if (seeded.compendiumOverview) proj.compendiumOverview = deepClone(seeded.compendiumOverview);
+        await saveProjectAndSyncIndex(proj);
       }
     }
     return proj;

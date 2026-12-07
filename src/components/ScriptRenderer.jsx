@@ -17,7 +17,7 @@ const INLINE_CITATION_REGEX =
   /(\(\s*(?:Qur['’]?an\s*[-—:,]?\s*)?(?:Surah|Sura|Surat)\s+[A-Za-z'’\-]+(?:\s+[A-Za-z'’\-]+){0,3}[,\s]+\d{1,3}:\d{1,3}(?:[-–]\d{1,3})?\s*\)|(?:Surah|Sura|Surat)\s+[A-Za-z'’\-]+(?:\s+[A-Za-z'’\-]+){0,3}\s*(?:\(\s*\d{1,3}:\d{1,3}(?:[-–]\d{1,3})?\s*\)|,\s*\d{1,3}:\d{1,3}(?:[-–]\d{1,3})?)|(?:Sahih\s+al-Bukhari|Sahih\s+Muslim|Sunan\s+Abi\s+Dawud|Jami['’]?\s+at-Tirmidhi|Sunan\s+an-Nasa['’]?i|Sunan\s+Ibn\s+Majah|Musnad\s+Ahmad)\s*(?:\(\s*(?:Hadith\s+)?\d{1,5}(?:[-–&,;\s]+\d{1,5})*\s*\)|,\s*(?:[Hh]adith\s+)?\d{1,5}(?:[-–&,;\s]+\d{1,5})*))/gi;
 
 const APPENDIX_HEADING_RE =
-  /^(?:REFERENCES|PRIMARY\s+SOURCES|FACT[\-\s]?CHECK|APPENDIX|SOURCES|METADATA|FORENSIC\s+MEDIA|SEO\s*&\s*PACKAGING|PRODUCTION\s+NOTES|BIBLIOGRAPHY|CASE\s+DOSSIER|B[\-\s]?ROLL|PACKAGING\s+SNAPSHOT|YOUTUBE\s+PACKAGING)/i;
+  /^(?:VERIFIED\s+(?:REFERENCES|SOURCES)|REFERENCES|PRIMARY\s+SOURCES|FACT[\-\s]?CHECK|APPENDIX|SOURCES|METADATA|FORENSIC\s+MEDIA|SEO\s*&\s*PACKAGING|PRODUCTION\s+NOTES|BIBLIOGRAPHY|CASE\s+DOSSIER|B[\-\s]?ROLL|PACKAGING\s+SNAPSHOT|YOUTUBE\s+PACKAGING)/i;
 
 function renderTextWithCitations(text, highlightCitations) {
   if (!highlightCitations || !text) return text;
