@@ -177,13 +177,18 @@ async function ensureSeedIndex() {
               item.seriesCount = seedItem.seriesCount;
               changed = true;
             }
-            if ((seedItem.scriptCount || 0) > (item.scriptCount || 0)) {
-              item.scriptCount = seedItem.scriptCount;
-              item.seriesCount = seedItem.seriesCount;
-              item.totalSpokenWords = seedItem.totalSpokenWords;
-              item.totalRuntime175Min = seedItem.totalRuntime175Min;
-              item.totalRuntime150Min = seedItem.totalRuntime150Min;
+            if (
+              (seedItem.scriptCount || 0) > (item.scriptCount || 0) ||
+              (seedItem.updatedAt && (!item.updatedAt || seedItem.updatedAt > item.updatedAt))
+            ) {
+              item.scriptCount = Math.max(seedItem.scriptCount || 0, item.scriptCount || 0);
+              item.seriesCount = seedItem.seriesCount ?? item.seriesCount;
+              item.totalSpokenWords = seedItem.totalSpokenWords ?? item.totalSpokenWords;
+              item.totalRuntime175Min = seedItem.totalRuntime175Min ?? item.totalRuntime175Min;
+              item.totalRuntime150Min = seedItem.totalRuntime150Min ?? item.totalRuntime150Min;
               item.description = seedItem.description || item.description;
+              item.previewTitles = seedItem.previewTitles || item.previewTitles;
+              item.updatedAt = seedItem.updatedAt || item.updatedAt;
               changed = true;
             }
           }
@@ -235,12 +240,30 @@ async function ensureProjectLoaded(projectId) {
       let mutated = false;
 
       for (const sc of proj.scripts || []) {
-        if (!sc.series) {
-          const match = byId.get(sc.id) || (sc.slug ? bySlug.get(sc.slug) : null);
-          if (match?.series) {
-            sc.series = match.series;
-            mutated = true;
-          }
+        const match = byId.get(sc.id) || (sc.slug ? bySlug.get(sc.slug) : null);
+        if (!sc.series && match?.series) {
+          sc.series = match.series;
+          mutated = true;
+        }
+        // Refresh unmodified seeded scripts when a newer seed version is deployed
+        if (
+          match &&
+          (sc.backupCount || 1) <= 1 &&
+          match.integrityHash &&
+          match.integrityHash !== sc.integrityHash &&
+          (!sc.lastBackupAt || (match.lastBackupAt && match.lastBackupAt > sc.lastBackupAt))
+        ) {
+          sc.title = match.title || sc.title;
+          sc.kicker = match.kicker ?? sc.kicker;
+          sc.series = match.series || sc.series;
+          sc.nativeTheme = match.nativeTheme || sc.nativeTheme;
+          sc.metaRows = deepClone(match.metaRows || []);
+          sc.blocks = deepClone(match.blocks || []);
+          sc.metrics = deepClone(match.metrics || {});
+          sc.integrityHash = match.integrityHash;
+          sc.sourceDocx = match.sourceDocx || sc.sourceDocx;
+          sc.lastBackupAt = match.lastBackupAt || nowIso();
+          mutated = true;
         }
       }
 
