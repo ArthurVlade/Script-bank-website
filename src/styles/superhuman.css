@@ -49,6 +49,8 @@
   --script-navy-tint: #f0f4f8;
   --script-crimson: #8b1e1e;
   --script-crimson-tint: #fdf2f2;
+  --script-medicine: #0c5a63;
+  --script-medicine-tint: #eaf5f6;
   --script-cue-bg: #f4f5f7;
   --script-cue-border: #94a3b8;
   --script-cue-text: #4a5568;
@@ -95,6 +97,8 @@
   --script-navy-tint: rgba(20, 40, 75, 0.38);
   --script-crimson: #f28b8b;
   --script-crimson-tint: rgba(139, 30, 30, 0.28);
+  --script-medicine: #52d1dc;
+  --script-medicine-tint: rgba(12, 90, 99, 0.3);
   --script-cue-bg: #272624;
   --script-cue-border: #64748b;
   --script-cue-text: #b4bcc8;

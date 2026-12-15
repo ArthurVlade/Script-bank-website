@@ -11,6 +11,7 @@ const THEME_ACCENTS = {
   adnan: { dot: '#0b5d3b', bg: 'var(--script-emerald-tint)' },
   history: { dot: '#14284b', bg: 'var(--script-navy-tint)' },
   crime: { dot: '#8b1e1e', bg: 'var(--script-crimson-tint)' },
+  medicine: { dot: '#0c5a63', bg: 'var(--script-medicine-tint)' },
 };
 
 export default function ProjectsHub({

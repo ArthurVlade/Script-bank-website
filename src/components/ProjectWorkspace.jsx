@@ -1512,6 +1512,7 @@ export default function ProjectWorkspace({
                     { id: 'adnan', label: 'Emerald', swatch: '#0b5d3b' },
                     { id: 'wine', label: 'Wine', swatch: '#421d24' },
                     { id: 'history', label: 'Navy', swatch: '#14284b' },
+                    { id: 'medicine', label: 'Clinical Teal', swatch: '#0c5a63' },
                     { id: 'crime', label: 'Crimson', swatch: '#8b1e1e' },
                     { id: 'violet', label: 'Violet', swatch: '#714cb6' },
                   ].map((sw) => {

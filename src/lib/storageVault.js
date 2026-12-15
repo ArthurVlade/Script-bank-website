@@ -127,7 +127,7 @@ async function fetchStaticSeedProject(projectId) {
   }
   const req = (async () => {
     try {
-      const res = await fetch(`/seed/${encodeURIComponent(projectId)}.json`);
+      const res = await fetch(`/seed/${encodeURIComponent(projectId)}.json`, { cache: 'no-cache' });
       const ct = (res.headers.get('content-type') || '').toLowerCase();
       if (!res.ok || !ct.includes('application/json')) {
         return null;
@@ -161,13 +161,14 @@ async function ensureSeedIndex() {
   seedPromise = (async () => {
     const existing = await idbGet(STORE_META, 'projects_index');
     if (existing && Array.isArray(existing) && existing.length > 0) {
-      // Softly sync newly added seed scripts/series counts from /seed/index.json for returning visitors
+      // Softly sync newly added seed banks, scripts, and series counts from /seed/index.json for returning visitors
       try {
-        const res = await fetch('/seed/index.json');
+        const res = await fetch('/seed/index.json', { cache: 'no-cache' });
         const ct = (res.headers.get('content-type') || '').toLowerCase();
         if (res.ok && ct.includes('application/json')) {
           const fresh = await res.json();
           const byId = new Map(fresh.map((f) => [f.id, f]));
+          const existingIds = new Set(existing.map((e) => e.id));
           let changed = false;
           for (const item of existing) {
             const seedItem = byId.get(item.id);
@@ -186,6 +187,12 @@ async function ensureSeedIndex() {
               changed = true;
             }
           }
+          for (const seedItem of fresh) {
+            if (!existingIds.has(seedItem.id)) {
+              existing.push(seedItem);
+              changed = true;
+            }
+          }
           if (changed) await idbPut(STORE_META, existing, 'projects_index');
         }
       } catch {
@@ -193,7 +200,7 @@ async function ensureSeedIndex() {
       }
       return existing;
     }
-    const res = await fetch('/seed/index.json');
+    const res = await fetch('/seed/index.json', { cache: 'no-cache' });
     const ct = (res.headers.get('content-type') || '').toLowerCase();
     if (!res.ok || !ct.includes('application/json')) return [];
     const index = await res.json();
@@ -262,7 +269,7 @@ async function ensureProjectLoaded(projectId) {
     throw new Error(`Project '${projectId}' not found`);
   }
   proj = deepClone(seeded);
-  await idbPut(STORE_PROJECTS, proj);
+  await saveProjectAndSyncIndex(proj);
   return proj;
 }
 

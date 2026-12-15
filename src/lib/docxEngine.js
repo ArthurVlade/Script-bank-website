@@ -90,6 +90,18 @@ const STYLE_PALETTES = {
     bodyPt: 11.5,
     lineTwips: 306,
   },
+  original_medicine: {
+    primary: '0C5A63',
+    accent: '0C5A63',
+    tint: 'EAF5F6',
+    quoteTint: 'EAF5F6',
+    text: '1A2026',
+    muted: '4A5568',
+    bodyFont: 'Georgia',
+    headingFont: 'Calibri',
+    bodyPt: 12,
+    lineTwips: 336,
+  },
   editorial: {
     primary: '421D24',
     accent: '714CB6',
@@ -691,19 +703,18 @@ function parseTableElement(tblEl, rels, mediaMap, styleMap) {
 }
 
 function detectThemeFromNodes(nodes) {
-  const votes = { adnan: 0, history: 0, crime: 0 };
+  const votes = { adnan: 0, history: 0, crime: 0, medicine: 0 };
   for (const n of nodes.slice(0, 40)) {
     const h = n._themeHint || {};
     const col = (h.color || '').toUpperCase();
     const shd = (h.shading || '').toUpperCase();
     if (col === '0B5D3B' || ['EDF6F1', 'F3F9F6', 'EAF3EE'].includes(shd)) votes.adnan += 2;
+    else if (col === '0C5A63' || ['EAF5F6', 'F4FAFB'].includes(shd)) votes.medicine += 2;
     else if (col === '14284B' || shd === 'F0F4F8') votes.history += 2;
     else if (col === '8B1E1E' || shd === 'FDF2F2') votes.crime += 2;
   }
-  let best = 'history';
-  if (votes.adnan >= votes.history && votes.adnan >= votes.crime && votes.adnan > 0) best = 'adnan';
-  else if (votes.crime > votes.history && votes.crime > 0) best = 'crime';
-  return best;
+  const ranked = Object.entries(votes).sort((a, b) => b[1] - a[1]);
+  return ranked[0][1] > 0 ? ranked[0][0] : 'history';
 }
 
 export function auditScriptAst(blocks = [], metaRows = []) {
