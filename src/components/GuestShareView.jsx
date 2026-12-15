@@ -262,6 +262,19 @@ export default function GuestShareView({
         isGuestScoped={true}
         guestPass={shareData.pass}
         allowDownload={shareData.pass?.allowDownload !== false}
+        onProjectMutated={(updatedProj) =>
+          setShareData((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  project: prev.project?.id === updatedProj.id ? updatedProj : prev.project,
+                  projects: (prev.projects || []).map((p) =>
+                    p.id === updatedProj.id ? updatedProj : p
+                  ),
+                }
+              : prev
+          )
+        }
       />
     </div>
   );

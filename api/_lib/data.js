@@ -199,3 +199,42 @@ export function filterDataForPass(pass) {
     totalScriptsGranted,
   };
 }
+
+/**
+ * Strictly slices server data for a direct single-script URL (/projects/:id/:slug).
+ * Matches ONLY explicit script slug or id (never numeric index/num) so external
+ * viewers cannot enumerate sibling scripts or inspect bank-wide metadata.
+ */
+export function getDirectSingleScript(projectId, scriptKey) {
+  if (
+    !projectId ||
+    typeof projectId !== 'string' ||
+    !scriptKey ||
+    typeof scriptKey !== 'string'
+  ) {
+    return null;
+  }
+  const cleanProjectId = projectId.trim();
+  const keyLower = scriptKey.trim().toLowerCase();
+  if (!cleanProjectId || !keyLower) return null;
+
+  const full = getProjectById(cleanProjectId);
+  if (!full) return null;
+
+  const matched = (full.scripts || []).find((s) => {
+    const slugMatch = s.slug && String(s.slug).toLowerCase() === keyLower;
+    const idMatch = s.id && String(s.id).toLowerCase() === keyLower;
+    return Boolean(slugMatch || idMatch);
+  });
+  if (!matched) return null;
+
+  const summary = summarizeFilteredProject(full, [matched]);
+  return {
+    project: {
+      ...summary,
+      scripts: [matched],
+      compendiumOverview: null,
+    },
+    script: matched,
+  };
+}

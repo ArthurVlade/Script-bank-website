@@ -382,7 +382,7 @@ export default function ProjectWorkspace({
           s.id === activeScript.id ? { ...s, activeStyle: newStyle } : s
         ),
       };
-      onProjectMutated(nextProj, null);
+      onProjectMutated?.(nextProj, null);
       showToastMsg(
         `Format preview switched to ${SCRIPT_STYLES.find((x) => x.id === newStyle)?.name}`
       );
@@ -788,8 +788,8 @@ export default function ProjectWorkspace({
             CENTER STAGE: WIDE DISTRACTION-FREE READING CANVAS
            ==================================================================== */}
         <main style={{ minWidth: 0, background: 'var(--bg-canvas)' }}>
-          {/* 2-Level Series Parent Tabs + Sub-Tabs Strip — ONLY visible in Studio Mode */}
-          {isStudio && scripts.length > 0 && (
+          {/* 2-Level Series Parent Tabs + Sub-Tabs Strip — ONLY visible in Studio Mode when multiple scripts exist */}
+          {isStudio && canSwitchMultiple && scripts.length > 0 && (
             <>
               {seriesGroups.length > 1 && (
                 <div className="ws-series-tabs-bar" role="tablist" aria-label="Script series">

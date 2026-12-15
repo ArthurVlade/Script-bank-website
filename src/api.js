@@ -91,6 +91,12 @@ export async function fetchProjectsCatalog() {
   return apiJson('/api/projects?includeCatalog=1');
 }
 
+export async function fetchDirectGuestScript(projectId, scriptKey) {
+  return apiJson(
+    `/api/projects/${encodeURIComponent(projectId)}?script=${encodeURIComponent(scriptKey)}`
+  );
+}
+
 export async function fetchAccessPasses() {
   return apiJson('/api/access');
 }

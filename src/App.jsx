@@ -26,6 +26,7 @@ import {
   fetchAuthSession,
   fetchProjects,
   fetchProjectDetail,
+  fetchDirectGuestScript,
   importSharedScript,
   logoutOwner,
   purgePrivateCache,
@@ -67,6 +68,9 @@ export default function App() {
   const [projects, setProjects] = useState([]);
   const [activeProject, setActiveProject] = useState(null);
   const [isSharedSnapshot, setIsSharedSnapshot] = useState(initialRoute.view === 'shared');
+  const [isDirectGuestView, setIsDirectGuestView] = useState(
+    () => initialRoute.view === 'workspace' && Boolean(initialRoute.projectId && initialRoute.scriptKey)
+  );
   const [savingShared, setSavingShared] = useState(false);
   const [jumpScriptId, setJumpScriptId] = useState(null);
   const [jumpScriptKey, setJumpScriptKey] = useState(initialRoute.scriptKey || null);
@@ -153,6 +157,7 @@ export default function App() {
       setRouteError(null);
 
       if (route.view === 'guest_share' && route.shareToken) {
+        setIsDirectGuestView(false);
         setView('guest_share');
         setShareToken(route.shareToken);
         setGuestHeaderMeta(null);
@@ -171,6 +176,7 @@ export default function App() {
       setGuestHeaderMeta(null);
 
       if (route.view === 'shared' && route.sharePayload) {
+        setIsDirectGuestView(false);
         const { project: sharedProj, script: sharedScr } = route.sharePayload;
         const effectiveScript = route.style
           ? { ...sharedScr, activeStyle: route.style }
@@ -191,6 +197,7 @@ export default function App() {
       }
 
       if (route.view === 'landing') {
+        setIsDirectGuestView(false);
         setView('landing');
         setActiveProject(null);
         setIsSharedSnapshot(false);
@@ -203,6 +210,7 @@ export default function App() {
       }
 
       if (route.view === 'projects') {
+        setIsDirectGuestView(false);
         setView('projects');
         setActiveProject(null);
         setIsSharedSnapshot(false);
@@ -217,12 +225,74 @@ export default function App() {
       if (route.view === 'workspace' && route.projectId) {
         if (auth.loading) return;
         if (!auth.authenticated) {
+          if (!route.scriptKey) {
+            setIsDirectGuestView(false);
+            setView('workspace');
+            setActiveProject(null);
+            setLoadingProject(false);
+            document.title = 'Private Studio — ScriptHouse';
+            return;
+          }
+
+          setIsDirectGuestView(true);
+          setIsSharedSnapshot(false);
+          setLoadingProject(true);
+          setRouteError(null);
           setView('workspace');
-          setActiveProject(null);
-          setLoadingProject(false);
-          document.title = 'Private Studio — ScriptHouse';
+
+          try {
+            const res = await fetchDirectGuestScript(route.projectId, route.scriptKey);
+            if (seq !== navSeqRef.current) return;
+
+            if (res.ok && res.data?.project && res.data.project.scripts?.length === 1) {
+              const proj = res.data.project;
+              const onlyScript = proj.scripts[0];
+              const effectiveProject = route.style
+                ? {
+                    ...proj,
+                    scripts: [{ ...onlyScript, activeStyle: route.style }],
+                  }
+                : proj;
+
+              setActiveProject(effectiveProject);
+              setJumpScriptId(onlyScript.id);
+              setJumpBlockId(route.blockId || null);
+              setUrlStyleOverride(route.style || null);
+              setView('workspace');
+
+              const canonical = buildScriptPath(proj.id, onlyScript, {
+                blockId: route.blockId,
+                style: route.style,
+              });
+              navigateTo(canonical, { replace: true });
+              document.title = `${onlyScript.title} — ${proj.name} | ScriptHouse`;
+            } else {
+              setActiveProject(null);
+              setJumpScriptId(null);
+              setJumpBlockId(null);
+              setUrlStyleOverride(null);
+              setRouteError({ type: 'direct_script_not_found' });
+              setView('workspace');
+              document.title = 'Script Unavailable — ScriptHouse';
+            }
+          } catch {
+            if (seq !== navSeqRef.current) return;
+            setActiveProject(null);
+            setJumpScriptId(null);
+            setJumpBlockId(null);
+            setUrlStyleOverride(null);
+            setRouteError({ type: 'direct_script_not_found' });
+            setView('workspace');
+            document.title = 'Script Unavailable — ScriptHouse';
+          } finally {
+            if (seq === navSeqRef.current) {
+              setLoadingProject(false);
+            }
+          }
           return;
         }
+
+        setIsDirectGuestView(false);
         setLoadingProject(true);
         setIsSharedSnapshot(false);
         try {
@@ -321,6 +391,7 @@ export default function App() {
     setAuth((prev) => ({ ...prev, authenticated: false }));
     setProjects([]);
     setActiveProject(null);
+    setIsDirectGuestView(false);
     setAccessManagerTarget(null);
     setUploadTargetProject(null);
     setShowSearchModal(false);
@@ -334,6 +405,7 @@ export default function App() {
     navSeqRef.current += 1;
     setRouteError(null);
     setShareToken(null);
+    setIsDirectGuestView(false);
     setView('landing');
     setActiveProject(null);
     setIsSharedSnapshot(false);
@@ -350,6 +422,7 @@ export default function App() {
     navSeqRef.current += 1;
     setRouteError(null);
     setShareToken(null);
+    setIsDirectGuestView(false);
     setView('projects');
     setActiveProject(null);
     setIsSharedSnapshot(false);
@@ -367,6 +440,7 @@ export default function App() {
     setLoadingProject(true);
     setRouteError(null);
     setShareToken(null);
+    setIsDirectGuestView(false);
     setIsSharedSnapshot(false);
     setUrlStyleOverride(null);
     try {
@@ -456,7 +530,7 @@ export default function App() {
     }
   };
 
-  const isGuestMode = view === 'guest_share' || isSharedSnapshot;
+  const isGuestMode = view === 'guest_share' || isSharedSnapshot || isDirectGuestView;
   const showLockedGate = !isGuestMode && !auth.loading && !auth.authenticated;
 
   return (
@@ -527,6 +601,32 @@ export default function App() {
                 <span>/</span>
                 <strong style={{ color: 'var(--text-primary)' }}>
                   {guestHeaderMeta.projectName}
+                </strong>
+              </div>
+            )}
+
+            {isDirectGuestView && view !== 'guest_share' && activeProject && (
+              <div
+                className="hide-mobile"
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 6,
+                  fontSize: 13.5,
+                  color: 'var(--text-secondary)',
+                  minWidth: 0,
+                }}
+              >
+                <span>/</span>
+                <strong
+                  style={{
+                    color: 'var(--text-primary)',
+                    whiteSpace: 'nowrap',
+                    overflow: 'hidden',
+                    textOverflow: 'ellipsis',
+                  }}
+                >
+                  {activeProject.name}
                 </strong>
               </div>
             )}
@@ -731,30 +831,36 @@ export default function App() {
             >
               <AlertTriangle size={28} style={{ color: 'var(--bg-wine)' }} />
               <h1 className="sh-heading-sm" style={{ fontSize: 22, margin: 0 }}>
-                {routeError.type === 'script_not_found'
-                  ? 'Script Link Not Found'
-                  : 'Script Bank Not Found'}
+                {routeError.type === 'direct_script_not_found'
+                  ? 'Script Link Unavailable'
+                  : routeError.type === 'script_not_found'
+                    ? 'Script Link Not Found'
+                    : 'Script Bank Not Found'}
               </h1>
               <p style={{ margin: 0, fontSize: 14.5, color: 'var(--text-secondary)', lineHeight: 1.6 }}>
-                {routeError.type === 'script_not_found'
-                  ? `We couldn't find "${routeError.scriptKey}" inside ${routeError.project.name}.`
-                  : `We couldn't find a script bank matching "${routeError.projectId}".`}
+                {routeError.type === 'direct_script_not_found'
+                  ? 'This script link could not be found. Check that you have the full URL from the studio owner.'
+                  : routeError.type === 'script_not_found'
+                    ? `We couldn't find "${routeError.scriptKey}" inside ${routeError.project.name}.`
+                    : `We couldn't find a script bank matching "${routeError.projectId}".`}
               </p>
-              <div style={{ display: 'flex', gap: 10, marginTop: 8, flexWrap: 'wrap', justifyContent: 'center' }}>
-                {routeError.type === 'script_not_found' && routeError.project?.scripts?.[0] && (
-                  <button
-                    type="button"
-                    className="sh-btn-wine"
-                    onClick={() => openProject(routeError.project.id, routeError.project.scripts[0].id)}
-                  >
-                    Open First Script in {routeError.project.name}
+              {routeError.type !== 'direct_script_not_found' && (
+                <div style={{ display: 'flex', gap: 10, marginTop: 8, flexWrap: 'wrap', justifyContent: 'center' }}>
+                  {routeError.type === 'script_not_found' && routeError.project?.scripts?.[0] && (
+                    <button
+                      type="button"
+                      className="sh-btn-wine"
+                      onClick={() => openProject(routeError.project.id, routeError.project.scripts[0].id)}
+                    >
+                      Open First Script in {routeError.project.name}
+                    </button>
+                  )}
+                  <button type="button" className="sh-btn-outline" onClick={goProjects}>
+                    <FolderOpen size={14} />
+                    <span>Browse All Projects</span>
                   </button>
-                )}
-                <button type="button" className="sh-btn-outline" onClick={goProjects}>
-                  <FolderOpen size={14} />
-                  <span>Browse All Projects</span>
-                </button>
-              </div>
+                </div>
+              )}
             </div>
           </div>
         ) : view === 'workspace' && activeProject ? (
@@ -763,12 +869,18 @@ export default function App() {
             initialScriptId={jumpScriptId}
             initialBlockId={jumpBlockId}
             initialStyleOverride={urlStyleOverride}
-            isSharedSnapshot={isSharedSnapshot}
-            isGuestScoped={isSharedSnapshot}
-            onOpenAccessManager={(proj, scr) => setAccessManagerTarget({ project: proj, script: scr })}
-            onActiveScriptChange={handleActiveScriptChange}
-            onBackToProjects={goProjects}
-            onOpenUploadModal={() => setUploadTargetProject(activeProject)}
+            isSharedSnapshot={isSharedSnapshot || isDirectGuestView}
+            isGuestScoped={isSharedSnapshot || isDirectGuestView}
+            onOpenAccessManager={
+              isSharedSnapshot || isDirectGuestView
+                ? null
+                : (proj, scr) => setAccessManagerTarget({ project: proj, script: scr })
+            }
+            onActiveScriptChange={isDirectGuestView ? undefined : handleActiveScriptChange}
+            onBackToProjects={isDirectGuestView ? undefined : goProjects}
+            onOpenUploadModal={
+              isDirectGuestView ? undefined : () => setUploadTargetProject(activeProject)
+            }
             onProjectMutated={handleProjectMutated}
           />
         ) : view === 'projects' ? (
@@ -821,6 +933,7 @@ export default function App() {
           onCreated={(newProj, newSummary) => {
             setProjects((prev) => [...prev, newSummary]);
             setActiveProject(newProj);
+            setIsDirectGuestView(false);
             setIsSharedSnapshot(false);
             setRouteError(null);
             setJumpScriptId(null);
