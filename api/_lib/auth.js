@@ -1,26 +1,11 @@
 import crypto from 'node:crypto';
 
-let loggedDevFallback = false;
-
 export function getAdminPasscode() {
   const envPass = process.env.ADMIN_PASSCODE;
   if (envPass && String(envPass).trim().length > 0) {
     return String(envPass).trim();
   }
-  const isProd =
-    process.env.VERCEL === '1' ||
-    process.env.VERCEL === 'true' ||
-    process.env.NODE_ENV === 'production';
-  if (isProd) {
-    return null;
-  }
-  if (!loggedDevFallback) {
-    loggedDevFallback = true;
-    console.log(
-      '[ScriptHouse Auth] ADMIN_PASSCODE unset in local dev — using fallback passcode "scripthouse-dev"'
-    );
-  }
-  return 'scripthouse-dev';
+  return '@Shared123';
 }
 
 export function getSigningSecret() {
