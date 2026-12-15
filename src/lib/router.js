@@ -94,6 +94,21 @@ export function buildProjectsPath() {
   return '/projects';
 }
 
+export function buildSharePath(token, { scriptKey = null, style = null } = {}) {
+  const base = `/s/${encodeURIComponent(token)}`;
+  const params = new URLSearchParams();
+  if (scriptKey) params.set('script', scriptKey);
+  if (style && style !== 'original' && VALID_STYLE_IDS.has(style)) {
+    params.set('style', style);
+  }
+  const qs = params.toString();
+  return qs ? `${base}?${qs}` : base;
+}
+
+export function buildAbsoluteShareUrl(token, { scriptKey = null, style = null } = {}) {
+  return `${window.location.origin}${buildSharePath(token, { scriptKey, style })}`;
+}
+
 export function getScriptRouteKey(script) {
   if (!script) return '';
   return script.slug || script.id || String(script.num || 1);
@@ -161,6 +176,18 @@ export function parseLocation(loc = window.location) {
       return seg;
     }
   });
+
+  if (segments[0] === 's' && segments[1]) {
+    return {
+      view: 'guest_share',
+      shareToken: segments[1],
+      projectId: null,
+      scriptKey: searchParams.get('script') || null,
+      blockId,
+      style,
+      sharePayload: null,
+    };
+  }
 
   if (segments[0] === 'projects' && segments.length >= 2) {
     const projectId = segments[1];

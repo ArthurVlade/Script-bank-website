@@ -75,6 +75,18 @@ function idbGetAll(storeName) {
   );
 }
 
+function idbClear(storeName) {
+  return openDb().then(
+    (db) =>
+      new Promise((resolve, reject) => {
+        const tx = db.transaction(storeName, 'readwrite');
+        const req = tx.objectStore(storeName).clear();
+        req.onsuccess = () => resolve();
+        req.onerror = () => reject(req.error);
+      })
+  );
+}
+
 function nowIso() {
   return new Date().toISOString();
 }
@@ -127,12 +139,16 @@ async function fetchStaticSeedProject(projectId) {
   }
   const req = (async () => {
     try {
-      const res = await fetch(`/seed/${encodeURIComponent(projectId)}.json`, { cache: 'no-cache' });
+      const res = await fetch(`/api/projects/${encodeURIComponent(projectId)}`, {
+        credentials: 'include',
+        cache: 'no-store',
+      });
       const ct = (res.headers.get('content-type') || '').toLowerCase();
       if (!res.ok || !ct.includes('application/json')) {
         return null;
       }
-      return await res.json();
+      const data = await res.json();
+      return data?.project || null;
     } catch {
       return null;
     }
@@ -161,12 +177,13 @@ async function ensureSeedIndex() {
   seedPromise = (async () => {
     const existing = await idbGet(STORE_META, 'projects_index');
     if (existing && Array.isArray(existing) && existing.length > 0) {
-      // Softly sync newly added seed banks, scripts, and series counts from /seed/index.json for returning visitors
+      // Softly sync newly added banks, scripts, and series counts from authenticated /api/projects
       try {
-        const res = await fetch('/seed/index.json', { cache: 'no-cache' });
+        const res = await fetch('/api/projects', { credentials: 'include', cache: 'no-store' });
         const ct = (res.headers.get('content-type') || '').toLowerCase();
         if (res.ok && ct.includes('application/json')) {
-          const fresh = await res.json();
+          const payload = await res.json();
+          const fresh = Array.isArray(payload) ? payload : payload?.projects || [];
           const byId = new Map(fresh.map((f) => [f.id, f]));
           const existingIds = new Set(existing.map((e) => e.id));
           let changed = false;
@@ -205,11 +222,19 @@ async function ensureSeedIndex() {
       }
       return existing;
     }
-    const res = await fetch('/seed/index.json', { cache: 'no-cache' });
+    const res = await fetch('/api/projects', { credentials: 'include', cache: 'no-store' });
     const ct = (res.headers.get('content-type') || '').toLowerCase();
-    if (!res.ok || !ct.includes('application/json')) return [];
-    const index = await res.json();
-    await idbPut(STORE_META, index, 'projects_index');
+    if (!res.ok || !ct.includes('application/json')) {
+      seedPromise = null;
+      return [];
+    }
+    const payload = await res.json();
+    const index = Array.isArray(payload) ? payload : payload?.projects || [];
+    if (index.length > 0) {
+      await idbPut(STORE_META, index, 'projects_index');
+    } else {
+      seedPromise = null;
+    }
     return index;
   })();
   return seedPromise;
@@ -835,4 +860,23 @@ export async function vaultImportSharedScript(sharedProject, sharedScript) {
 
   const summary = await saveProjectAndSyncIndex(proj);
   return { project: proj, scriptId: incoming.id, summary };
+}
+
+/**
+ * Purges cached private script banks from browser IndexedDB and in-memory
+ * promises when unauthenticated or signing out, ensuring external visitors
+ * using the same browser cannot inspect previously unlocked banks.
+ */
+export async function vaultPurgePrivateCache() {
+  seedPromise = null;
+  seedBundleCache.clear();
+  try {
+    await Promise.all([
+      idbClear(STORE_META),
+      idbClear(STORE_PROJECTS),
+      idbClear(STORE_BACKUPS),
+    ]);
+  } catch (err) {
+    console.warn('Could not purge IndexedDB cache cleanly:', err);
+  }
 }

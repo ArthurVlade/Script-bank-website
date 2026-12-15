@@ -10,13 +10,26 @@ import {
   AlertTriangle,
   BookmarkPlus,
   Link2,
+  Users,
+  LogOut,
+  Lock,
 } from 'lucide-react';
 import LandingPage from './components/LandingPage';
 import ProjectsHub from './components/ProjectsHub';
 import ProjectWorkspace from './components/ProjectWorkspace';
 import UploadDocxModal from './components/UploadDocxModal';
+import OwnerGate from './components/OwnerGate';
+import AccessManagerModal from './components/AccessManagerModal';
+import GuestShareView from './components/GuestShareView';
 import { GlobalSearchModal, NewProjectModal } from './components/SearchAndCreateModals';
-import { fetchProjects, fetchProjectDetail, importSharedScript } from './api';
+import {
+  fetchAuthSession,
+  fetchProjects,
+  fetchProjectDetail,
+  importSharedScript,
+  logoutOwner,
+  purgePrivateCache,
+} from './api';
 import {
   buildLandingPath,
   buildProjectsPath,
@@ -38,15 +51,25 @@ export default function App() {
   const [theme, setTheme] = useState(() => localStorage.getItem('scripthouse-theme') || 'light');
   const [scrolled, setScrolled] = useState(false);
 
-  // Clean 3-view navigation synced bidirectionally with browser URL
+  const [auth, setAuth] = useState({
+    loading: true,
+    authenticated: false,
+    configured: true,
+    storageMode: 'stateless',
+  });
+
   const [view, setView] = useState(() =>
     initialRoute.view === 'shared' ? 'workspace' : initialRoute.view
   );
+  const [shareToken, setShareToken] = useState(initialRoute.shareToken || null);
+  const [guestHeaderMeta, setGuestHeaderMeta] = useState(null);
+
   const [projects, setProjects] = useState([]);
   const [activeProject, setActiveProject] = useState(null);
   const [isSharedSnapshot, setIsSharedSnapshot] = useState(initialRoute.view === 'shared');
   const [savingShared, setSavingShared] = useState(false);
   const [jumpScriptId, setJumpScriptId] = useState(null);
+  const [jumpScriptKey, setJumpScriptKey] = useState(initialRoute.scriptKey || null);
   const [jumpBlockId, setJumpBlockId] = useState(initialRoute.blockId || null);
   const [urlStyleOverride, setUrlStyleOverride] = useState(initialRoute.style || null);
   const [loadingProject, setLoadingProject] = useState(initialRoute.view === 'workspace');
@@ -55,6 +78,7 @@ export default function App() {
   const [uploadTargetProject, setUploadTargetProject] = useState(null);
   const [showSearchModal, setShowSearchModal] = useState(false);
   const [showNewProjectModal, setShowNewProjectModal] = useState(false);
+  const [accessManagerTarget, setAccessManagerTarget] = useState(null); // { project, script } | null
 
   const navSeqRef = useRef(0);
 
@@ -72,143 +96,209 @@ export default function App() {
   useEffect(() => {
     const onKeyDown = (e) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        if (!auth.authenticated || view === 'guest_share') return;
         e.preventDefault();
         setShowSearchModal((v) => !v);
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
+  }, [auth.authenticated, view]);
+
+  // Check owner session on mount & clean unauthenticated browser caches
+  useEffect(() => {
+    let active = true;
+    fetchAuthSession()
+      .then(async (session) => {
+        if (!active) return;
+        const nextAuth = {
+          loading: false,
+          authenticated: Boolean(session.authenticated),
+          configured: session.configured !== false,
+          storageMode: session.storageMode || 'stateless',
+        };
+        setAuth(nextAuth);
+        if (!nextAuth.authenticated) {
+          await purgePrivateCache();
+        }
+      })
+      .catch(async () => {
+        if (!active) return;
+        await purgePrivateCache();
+        setAuth({
+          loading: false,
+          authenticated: false,
+          configured: true,
+          storageMode: 'stateless',
+        });
+      });
+    return () => {
+      active = false;
+    };
   }, []);
 
   useEffect(() => {
+    if (!auth.authenticated) {
+      setProjects([]);
+      return;
+    }
     fetchProjects()
       .then((res) => setProjects(res.projects || []))
       .catch((err) => console.error('Failed to load projects:', err));
-  }, []);
+  }, [auth.authenticated]);
 
-  const applyRouteFromLocation = useCallback(async (route) => {
-    const seq = ++navSeqRef.current;
-    setRouteError(null);
+  const applyRouteFromLocation = useCallback(
+    async (route) => {
+      const seq = ++navSeqRef.current;
+      setRouteError(null);
 
-    if (route.view === 'landing') {
-      setView('landing');
-      setActiveProject(null);
-      setIsSharedSnapshot(false);
-      setJumpScriptId(null);
-      setJumpBlockId(null);
-      setUrlStyleOverride(null);
-      setLoadingProject(false);
-      document.title = DEFAULT_TITLE;
-      return;
-    }
+      if (route.view === 'guest_share' && route.shareToken) {
+        setView('guest_share');
+        setShareToken(route.shareToken);
+        setGuestHeaderMeta(null);
+        setActiveProject(null);
+        setIsSharedSnapshot(false);
+        setJumpScriptId(null);
+        setJumpScriptKey(route.scriptKey || null);
+        setJumpBlockId(route.blockId || null);
+        setUrlStyleOverride(route.style || null);
+        setLoadingProject(false);
+        document.title = 'Shared Script — ScriptHouse';
+        return;
+      }
 
-    if (route.view === 'projects') {
-      setView('projects');
-      setActiveProject(null);
-      setIsSharedSnapshot(false);
-      setJumpScriptId(null);
-      setJumpBlockId(null);
-      setUrlStyleOverride(null);
-      setLoadingProject(false);
-      document.title = 'Projects — ScriptHouse';
-      return;
-    }
+      setShareToken(null);
+      setGuestHeaderMeta(null);
 
-    if (route.view === 'shared' && route.sharePayload) {
-      const { project: sharedProj, script: sharedScr } = route.sharePayload;
-      const effectiveScript = route.style
-        ? { ...sharedScr, activeStyle: route.style }
-        : sharedScr;
-      const syntheticProject = {
-        ...sharedProj,
-        scripts: [effectiveScript],
-      };
-      setActiveProject(syntheticProject);
-      setIsSharedSnapshot(true);
-      setJumpScriptId(effectiveScript.id);
-      setJumpBlockId(route.blockId || null);
-      setUrlStyleOverride(route.style || null);
-      setView('workspace');
-      setLoadingProject(false);
-      document.title = `${effectiveScript.title} — ${syntheticProject.name} | ScriptHouse`;
-      return;
-    }
+      if (route.view === 'shared' && route.sharePayload) {
+        const { project: sharedProj, script: sharedScr } = route.sharePayload;
+        const effectiveScript = route.style
+          ? { ...sharedScr, activeStyle: route.style }
+          : sharedScr;
+        const syntheticProject = {
+          ...sharedProj,
+          scripts: [effectiveScript],
+        };
+        setActiveProject(syntheticProject);
+        setIsSharedSnapshot(true);
+        setJumpScriptId(effectiveScript.id);
+        setJumpBlockId(route.blockId || null);
+        setUrlStyleOverride(route.style || null);
+        setView('workspace');
+        setLoadingProject(false);
+        document.title = `${effectiveScript.title} — ${syntheticProject.name} | ScriptHouse`;
+        return;
+      }
 
-    if (route.view === 'workspace' && route.projectId) {
-      setLoadingProject(true);
-      setIsSharedSnapshot(false);
-      try {
-        const res = await fetchProjectDetail(route.projectId);
-        if (seq !== navSeqRef.current) return;
+      if (route.view === 'landing') {
+        setView('landing');
+        setActiveProject(null);
+        setIsSharedSnapshot(false);
+        setJumpScriptId(null);
+        setJumpBlockId(null);
+        setUrlStyleOverride(null);
+        setLoadingProject(false);
+        document.title = DEFAULT_TITLE;
+        return;
+      }
 
-        const proj = res.project;
-        const matched = resolveScriptInProject(proj, route.scriptKey);
+      if (route.view === 'projects') {
+        setView('projects');
+        setActiveProject(null);
+        setIsSharedSnapshot(false);
+        setJumpScriptId(null);
+        setJumpBlockId(null);
+        setUrlStyleOverride(null);
+        setLoadingProject(false);
+        document.title = 'Projects — ScriptHouse';
+        return;
+      }
 
-        if (route.scriptKey && !matched) {
-          setActiveProject(proj);
+      if (route.view === 'workspace' && route.projectId) {
+        if (auth.loading) return;
+        if (!auth.authenticated) {
+          setView('workspace');
+          setActiveProject(null);
+          setLoadingProject(false);
+          document.title = 'Private Studio — ScriptHouse';
+          return;
+        }
+        setLoadingProject(true);
+        setIsSharedSnapshot(false);
+        try {
+          const res = await fetchProjectDetail(route.projectId);
+          if (seq !== navSeqRef.current) return;
+
+          const proj = res.project;
+          const matched = resolveScriptInProject(proj, route.scriptKey);
+
+          if (route.scriptKey && !matched) {
+            setActiveProject(proj);
+            setJumpScriptId(null);
+            setJumpBlockId(null);
+            setUrlStyleOverride(null);
+            setRouteError({
+              type: 'script_not_found',
+              project: proj,
+              scriptKey: route.scriptKey,
+            });
+            setView('workspace');
+            document.title = `Script Not Found — ${proj.name} | ScriptHouse`;
+            return;
+          }
+
+          const effectiveProject =
+            matched && route.style
+              ? {
+                  ...proj,
+                  scripts: (proj.scripts || []).map((s) =>
+                    s.id === matched.id ? { ...s, activeStyle: route.style } : s
+                  ),
+                }
+              : proj;
+
+          setActiveProject(effectiveProject);
+          setJumpScriptId(matched?.id || null);
+          setJumpBlockId(route.blockId || null);
+          setUrlStyleOverride(route.style || null);
+          setView('workspace');
+
+          if (matched) {
+            const canonical = buildScriptPath(proj.id, matched, {
+              blockId: route.blockId,
+              style: route.style,
+            });
+            navigateTo(canonical, { replace: true });
+            document.title = `${matched.title} — ${proj.name} | ScriptHouse`;
+          } else {
+            navigateTo(buildScriptPath(proj.id, null), { replace: true });
+            document.title = `${proj.name} | ScriptHouse`;
+          }
+        } catch {
+          if (seq !== navSeqRef.current) return;
+          setActiveProject(null);
           setJumpScriptId(null);
           setJumpBlockId(null);
           setUrlStyleOverride(null);
           setRouteError({
-            type: 'script_not_found',
-            project: proj,
-            scriptKey: route.scriptKey,
+            type: 'project_not_found',
+            projectId: route.projectId,
           });
           setView('workspace');
-          document.title = `Script Not Found — ${proj.name} | ScriptHouse`;
-          return;
-        }
-
-        const effectiveProject =
-          matched && route.style
-            ? {
-                ...proj,
-                scripts: (proj.scripts || []).map((s) =>
-                  s.id === matched.id ? { ...s, activeStyle: route.style } : s
-                ),
-              }
-            : proj;
-
-        setActiveProject(effectiveProject);
-        setJumpScriptId(matched?.id || null);
-        setJumpBlockId(route.blockId || null);
-        setUrlStyleOverride(route.style || null);
-        setView('workspace');
-
-        if (matched) {
-          const canonical = buildScriptPath(proj.id, matched, {
-            blockId: route.blockId,
-            style: route.style,
-          });
-          navigateTo(canonical, { replace: true });
-          document.title = `${matched.title} — ${proj.name} | ScriptHouse`;
-        } else {
-          navigateTo(buildScriptPath(proj.id, null), { replace: true });
-          document.title = `${proj.name} | ScriptHouse`;
-        }
-      } catch {
-        if (seq !== navSeqRef.current) return;
-        setActiveProject(null);
-        setJumpScriptId(null);
-        setJumpBlockId(null);
-        setUrlStyleOverride(null);
-        setRouteError({
-          type: 'project_not_found',
-          projectId: route.projectId,
-        });
-        setView('workspace');
-        document.title = 'Script Bank Not Found — ScriptHouse';
-      } finally {
-        if (seq === navSeqRef.current) {
-          setLoadingProject(false);
+          document.title = 'Script Bank Not Found — ScriptHouse';
+        } finally {
+          if (seq === navSeqRef.current) {
+            setLoadingProject(false);
+          }
         }
       }
-    }
-  }, []);
+    },
+    [auth.loading, auth.authenticated]
+  );
 
-  // Sync initial URL on mount + browser Back/Forward (popstate)
+  // Sync URL on mount / auth resolve + Back/Forward (popstate)
   useEffect(() => {
-    applyRouteFromLocation(initialRouteRef.current);
+    applyRouteFromLocation(parseLocation());
     const onPopState = () => {
       applyRouteFromLocation(parseLocation());
     };
@@ -216,9 +306,34 @@ export default function App() {
     return () => window.removeEventListener('popstate', onPopState);
   }, [applyRouteFromLocation]);
 
+  const handleOwnerAuthenticated = async (sessionData) => {
+    await purgePrivateCache();
+    setAuth({
+      loading: false,
+      authenticated: true,
+      configured: true,
+      storageMode: sessionData.storageMode || 'stateless',
+    });
+  };
+
+  const handleOwnerSignOut = async () => {
+    await logoutOwner();
+    setAuth((prev) => ({ ...prev, authenticated: false }));
+    setProjects([]);
+    setActiveProject(null);
+    setAccessManagerTarget(null);
+    setUploadTargetProject(null);
+    setShowSearchModal(false);
+    setShowNewProjectModal(false);
+    setView('landing');
+    navigateTo(buildLandingPath());
+    document.title = DEFAULT_TITLE;
+  };
+
   const goLanding = () => {
     navSeqRef.current += 1;
     setRouteError(null);
+    setShareToken(null);
     setView('landing');
     setActiveProject(null);
     setIsSharedSnapshot(false);
@@ -231,8 +346,10 @@ export default function App() {
   };
 
   const goProjects = () => {
+    if (!auth.authenticated) return;
     navSeqRef.current += 1;
     setRouteError(null);
+    setShareToken(null);
     setView('projects');
     setActiveProject(null);
     setIsSharedSnapshot(false);
@@ -245,9 +362,11 @@ export default function App() {
   };
 
   const openProject = async (projectId, scriptIdOrKey = null, blockId = null) => {
+    if (!auth.authenticated) return;
     const seq = ++navSeqRef.current;
     setLoadingProject(true);
     setRouteError(null);
+    setShareToken(null);
     setIsSharedSnapshot(false);
     setUrlStyleOverride(null);
     try {
@@ -294,6 +413,7 @@ export default function App() {
   );
 
   const openUploadForProject = async (projectId) => {
+    if (!auth.authenticated) return;
     if (activeProject && !isSharedSnapshot && activeProject.id === projectId) {
       setUploadTargetProject(activeProject);
       return;
@@ -312,13 +432,13 @@ export default function App() {
           ? prev.map((p) => (p.id === updatedSummary.id ? updatedSummary : p))
           : [...prev, updatedSummary];
       });
-    } else if (!isSharedSnapshot) {
+    } else if (!isSharedSnapshot && auth.authenticated) {
       fetchProjects().then((r) => setProjects(r.projects || []));
     }
   };
 
   const handleSaveSharedSnapshotToStudio = async () => {
-    if (!isSharedSnapshot || !activeProject?.scripts?.[0]) return;
+    if (!isSharedSnapshot || !activeProject?.scripts?.[0] || !auth.authenticated) return;
     setSavingShared(true);
     try {
       const res = await importSharedScript(activeProject, activeProject.scripts[0]);
@@ -336,27 +456,30 @@ export default function App() {
     }
   };
 
+  const isGuestMode = view === 'guest_share' || isSharedSnapshot;
+  const showLockedGate = !isGuestMode && !auth.loading && !auth.authenticated;
+
   return (
     <div style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column' }}>
-      {/* Clean Sticky Navigation Header — Zero Top Banner, Zero Private Catalog Leaks */}
-      <header className={`sh-navbar ${scrolled || view === 'workspace' ? 'scrolled' : ''}`}>
+      {/* Clean Sticky Navigation Header — Flush at y = 0, Zero Above-Header Banners */}
+      <header className={`sh-navbar ${scrolled || view === 'workspace' || view === 'guest_share' ? 'scrolled' : ''}`}>
         <div
           className="sh-container sh-navbar-inner"
           style={{
             height: '100%',
-            maxWidth: view === 'workspace' ? '100%' : 1200,
-            padding: view === 'workspace' ? '0 16px' : '0 20px',
+            maxWidth: view === 'workspace' || view === 'guest_share' ? '100%' : 1200,
+            padding: view === 'workspace' || view === 'guest_share' ? '0 16px' : '0 20px',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',
             gap: 10,
           }}
         >
-          {/* Left: Brand Logo & Clean Breadcrumb */}
+          {/* Left: Brand Logo & Owner-Only Breadcrumb */}
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0, flex: 1 }}>
             <button
               type="button"
-              onClick={goLanding}
+              onClick={auth.authenticated && !isGuestMode ? goLanding : undefined}
               style={{
                 display: 'inline-flex',
                 alignItems: 'center',
@@ -365,7 +488,7 @@ export default function App() {
                 border: 'none',
                 padding: 0,
                 color: 'var(--text-primary)',
-                cursor: 'pointer',
+                cursor: auth.authenticated && !isGuestMode ? 'pointer' : 'default',
                 fontFamily: 'inherit',
                 flexShrink: 0,
               }}
@@ -389,7 +512,26 @@ export default function App() {
               </span>
             </button>
 
-            {view === 'workspace' && activeProject && (
+            {view === 'guest_share' && guestHeaderMeta?.projectName && (
+              <div
+                className="hide-mobile"
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 6,
+                  fontSize: 13.5,
+                  color: 'var(--text-secondary)',
+                  minWidth: 0,
+                }}
+              >
+                <span>/</span>
+                <strong style={{ color: 'var(--text-primary)' }}>
+                  {guestHeaderMeta.projectName}
+                </strong>
+              </div>
+            )}
+
+            {auth.authenticated && !isGuestMode && view === 'workspace' && activeProject && (
               <div
                 style={{
                   display: 'flex',
@@ -424,8 +566,8 @@ export default function App() {
             )}
           </div>
 
-          {/* Center: Clean Product Nav (Never exposes user script bank names on homepage) */}
-          {view !== 'workspace' && (
+          {/* Center Nav (Owner Authenticated Only) */}
+          {auth.authenticated && !isGuestMode && view !== 'workspace' && (
             <nav style={{ display: 'flex', alignItems: 'center', gap: 8 }} className="sh-nav-center">
               <button
                 type="button"
@@ -449,21 +591,12 @@ export default function App() {
               >
                 Projects
               </button>
-              {view === 'landing' && (
-                <a
-                  href="#how-it-works"
-                  className="sh-btn-ghost"
-                  style={{ textDecoration: 'none' }}
-                >
-                  How It Works
-                </a>
-              )}
             </nav>
           )}
 
-          {/* Right: Quiet Utilities + Single Clear Primary Action */}
+          {/* Right Controls */}
           <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
-            {view !== 'landing' && (
+            {auth.authenticated && !isGuestMode && view !== 'landing' && (
               <button
                 type="button"
                 className="sh-btn-ghost"
@@ -481,32 +614,48 @@ export default function App() {
               className="sh-btn-outline"
               onClick={() => setTheme((t) => (t === 'light' ? 'dark' : 'light'))}
               aria-label="Toggle Dark and Light Mode"
-              title={
-                theme === 'light'
-                  ? 'Switch to Dark Mode'
-                  : 'Switch to Light Mode'
-              }
+              title={theme === 'light' ? 'Switch to Dark Mode' : 'Switch to Light Mode'}
               style={{ padding: '0 10px', gap: 6 }}
             >
               {theme === 'light' ? <Moon size={14} /> : <Sun size={14} />}
               <span className="hide-mobile" style={{ fontSize: 12.5 }}>{theme === 'light' ? 'Dark' : 'Light'}</span>
             </button>
 
-            {view === 'landing' && (
+            {auth.authenticated && isGuestMode && (
+              <button type="button" className="sh-btn-lilac" onClick={goProjects} style={{ padding: '0 12px' }}>
+                <FolderOpen size={14} />
+                <span>Owner Studio</span>
+              </button>
+            )}
+
+            {auth.authenticated && !isGuestMode && (
+              <button
+                type="button"
+                className="sh-btn-outline"
+                onClick={() => setAccessManagerTarget({ project: activeProject, script: null })}
+                title="Manage viewer share links and people permissions"
+                style={{ padding: '0 10px', gap: 6 }}
+              >
+                <Users size={14} />
+                <span className="hide-mobile">Manage Access</span>
+              </button>
+            )}
+
+            {auth.authenticated && !isGuestMode && view === 'landing' && (
               <button type="button" className="sh-btn-lilac" onClick={goProjects} style={{ padding: '0 13px' }}>
                 <FolderOpen size={14} />
                 <span>Projects</span>
               </button>
             )}
 
-            {view === 'projects' && (
+            {auth.authenticated && !isGuestMode && view === 'projects' && (
               <button type="button" className="sh-btn-lilac" onClick={() => setShowNewProjectModal(true)} style={{ padding: '0 13px' }}>
                 <Plus size={14} />
                 <span>New Bank</span>
               </button>
             )}
 
-            {view === 'workspace' && activeProject && !isSharedSnapshot && !routeError && (
+            {auth.authenticated && !isGuestMode && view === 'workspace' && activeProject && !routeError && (
               <button
                 type="button"
                 className="sh-btn-lilac"
@@ -518,7 +667,20 @@ export default function App() {
               </button>
             )}
 
-            {view === 'workspace' && isSharedSnapshot && (
+            {auth.authenticated && !isGuestMode && (
+              <button
+                type="button"
+                className="sh-btn-ghost"
+                onClick={handleOwnerSignOut}
+                title="Sign out and lock studio"
+                style={{ padding: '6px 9px', color: 'var(--text-secondary)' }}
+              >
+                <LogOut size={14} />
+                <span className="hide-mobile" style={{ fontSize: 12.5 }}>Lock</span>
+              </button>
+            )}
+
+            {view === 'workspace' && isSharedSnapshot && auth.authenticated && (
               <button
                 type="button"
                 className="sh-btn-lilac"
@@ -533,44 +695,31 @@ export default function App() {
         </div>
       </header>
 
-      {/* Quiet Client-Link Banner when opening a self-contained #share= snapshot */}
-      {view === 'workspace' && isSharedSnapshot && activeProject && (
-        <div
-          style={{
-            background: 'var(--bg-lilac-soft)',
-            borderBottom: '1px solid var(--border-hairline)',
-            padding: '9px 20px',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: 12,
-            flexWrap: 'wrap',
-            fontSize: 13,
-            color: 'var(--text-primary)',
-          }}
-        >
-          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
-            <Link2 size={14} style={{ color: 'var(--text-link)' }} />
-            <span>
-              <strong>Direct Client Script Link</strong> — You can read, switch formats, run the teleprompter, or export <code>.docx</code> immediately.
-            </span>
-          </div>
-          <button
-            type="button"
-            className="sh-btn-outline"
-            style={{ height: 30, fontSize: 12.5, padding: '0 10px' }}
-            disabled={savingShared}
-            onClick={handleSaveSharedSnapshotToStudio}
-          >
-            <BookmarkPlus size={13} />
-            <span>{savingShared ? 'Saving...' : 'Save Copy to My Studio'}</span>
-          </button>
-        </div>
-      )}
-
       {/* Main View Router */}
       <div style={{ flex: 1 }}>
-        {loadingProject ? (
+        {view === 'guest_share' && shareToken ? (
+          <GuestShareView
+            shareToken={shareToken}
+            initialScriptKey={jumpScriptKey}
+            initialBlockId={jumpBlockId}
+            initialStyleOverride={urlStyleOverride}
+            onMetaChange={(meta) => {
+              setGuestHeaderMeta(meta);
+              if (meta?.projectName) {
+                document.title = `${meta.projectName} — Shared Script | ScriptHouse`;
+              }
+            }}
+          />
+        ) : auth.loading && !isSharedSnapshot ? (
+          <div style={{ padding: 80, textAlign: 'center', color: 'var(--text-secondary)' }}>
+            Checking studio access...
+          </div>
+        ) : showLockedGate ? (
+          <OwnerGate
+            configured={auth.configured}
+            onAuthenticated={handleOwnerAuthenticated}
+          />
+        ) : loadingProject ? (
           <div style={{ padding: 80, textAlign: 'center', color: 'var(--text-secondary)' }}>
             Opening script...
           </div>
@@ -588,8 +737,8 @@ export default function App() {
               </h1>
               <p style={{ margin: 0, fontSize: 14.5, color: 'var(--text-secondary)', lineHeight: 1.6 }}>
                 {routeError.type === 'script_not_found'
-                  ? `We couldn't find "${routeError.scriptKey}" inside ${routeError.project.name}. If it was uploaded only on another device, ask the sender to use the "Copy Link" button inside the script toolbar.`
-                  : `We couldn't find a script bank matching "${routeError.projectId}". If this bank was created locally in another browser, ask the sender to share the script using the "Copy Link" button.`}
+                  ? `We couldn't find "${routeError.scriptKey}" inside ${routeError.project.name}.`
+                  : `We couldn't find a script bank matching "${routeError.projectId}".`}
               </p>
               <div style={{ display: 'flex', gap: 10, marginTop: 8, flexWrap: 'wrap', justifyContent: 'center' }}>
                 {routeError.type === 'script_not_found' && routeError.project?.scripts?.[0] && (
@@ -615,11 +764,12 @@ export default function App() {
             initialBlockId={jumpBlockId}
             initialStyleOverride={urlStyleOverride}
             isSharedSnapshot={isSharedSnapshot}
+            isGuestScoped={isSharedSnapshot}
+            onOpenAccessManager={(proj, scr) => setAccessManagerTarget({ project: proj, script: scr })}
             onActiveScriptChange={handleActiveScriptChange}
             onBackToProjects={goProjects}
             onOpenUploadModal={() => setUploadTargetProject(activeProject)}
             onProjectMutated={handleProjectMutated}
-            onSaveSharedSnapshot={handleSaveSharedSnapshotToStudio}
           />
         ) : view === 'projects' ? (
           <ProjectsHub
@@ -638,8 +788,8 @@ export default function App() {
         )}
       </div>
 
-      {/* Modals */}
-      {uploadTargetProject && (
+      {/* Owner Modals */}
+      {auth.authenticated && uploadTargetProject && (
         <UploadDocxModal
           project={uploadTargetProject}
           onUploaded={(updatedProj, updatedSummary, report) => {
@@ -659,14 +809,14 @@ export default function App() {
         />
       )}
 
-      {showSearchModal && (
+      {auth.authenticated && showSearchModal && (
         <GlobalSearchModal
           onSelectMatch={(projId, scrId, blkId) => openProject(projId, scrId, blkId)}
           onClose={() => setShowSearchModal(false)}
         />
       )}
 
-      {showNewProjectModal && (
+      {auth.authenticated && showNewProjectModal && (
         <NewProjectModal
           onCreated={(newProj, newSummary) => {
             setProjects((prev) => [...prev, newSummary]);
@@ -680,6 +830,14 @@ export default function App() {
             setUploadTargetProject(newProj);
           }}
           onClose={() => setShowNewProjectModal(false)}
+        />
+      )}
+
+      {auth.authenticated && accessManagerTarget && (
+        <AccessManagerModal
+          initialProject={accessManagerTarget.project}
+          initialScript={accessManagerTarget.script}
+          onClose={() => setAccessManagerTarget(null)}
         />
       )}
 

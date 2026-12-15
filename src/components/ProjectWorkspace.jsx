@@ -107,11 +107,17 @@ export default function ProjectWorkspace({
   initialScriptId,
   initialBlockId,
   isSharedSnapshot = false,
+  isGuestScoped = false,
+  guestPass = null,
+  allowDownload = true,
+  onOpenAccessManager = null,
   onActiveScriptChange,
   onBackToProjects,
   onOpenUploadModal,
   onProjectMutated,
 }) {
+  const canSwitchMultiple = !isGuestScoped || (project?.scripts?.length || 0) > 1;
+  const canExport = !isGuestScoped || allowDownload !== false;
   const scripts = project?.scripts || [];
   const [activeScriptId, setActiveScriptId] = useState(
     initialScriptId || scripts[0]?.id || null
@@ -469,30 +475,37 @@ export default function ProjectWorkspace({
         aria-hidden={!showScriptsDrawer}
       />
 
-      <aside
-        className={`ws-scripts-drawer ${showScriptsDrawer ? 'open' : ''}`}
-        aria-label="Project script tabs"
-        aria-hidden={!showScriptsDrawer}
-      >
-        <div
-          style={{
-            padding: '16px 16px 14px',
-            borderBottom: '1px solid var(--border-hairline)',
-            background: 'var(--bg-card-alt)',
-          }}
+      {canSwitchMultiple && (
+        <aside
+          className={`ws-scripts-drawer ${showScriptsDrawer ? 'open' : ''}`}
+          aria-label="Project script tabs"
+          aria-hidden={!showScriptsDrawer}
         >
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 }}>
-            <button
-              type="button"
-              className="sh-btn-ghost"
-              onClick={() => {
-                setShowScriptsDrawer(false);
-                onBackToProjects();
-              }}
-              style={{ padding: '4px 8px', marginLeft: -8, fontSize: 12.5, color: 'var(--text-secondary)' }}
-            >
-              <ArrowLeft size={13} /> All Projects
-            </button>
+          <div
+            style={{
+              padding: '16px 16px 14px',
+              borderBottom: '1px solid var(--border-hairline)',
+              background: 'var(--bg-card-alt)',
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 }}>
+              {!isGuestScoped ? (
+                <button
+                  type="button"
+                  className="sh-btn-ghost"
+                  onClick={() => {
+                    setShowScriptsDrawer(false);
+                    onBackToProjects();
+                  }}
+                  style={{ padding: '4px 8px', marginLeft: -8, fontSize: 12.5, color: 'var(--text-secondary)' }}
+                >
+                  <ArrowLeft size={13} /> All Projects
+                </button>
+              ) : (
+                <span className="sh-caption" style={{ fontWeight: 650 }}>
+                  Granted Scripts
+                </span>
+              )}
 
             <button
               type="button"
@@ -720,30 +733,33 @@ export default function ProjectWorkspace({
           )}
         </div>
 
-        {/* Drawer Sticky Footer Upload CTA */}
-        <div
-          style={{
-            padding: '12px 14px',
-            borderTop: '1px solid var(--border-hairline)',
-            background: 'var(--bg-card-alt)',
-          }}
-        >
-          <button
-            type="button"
-            className="sh-btn-wine sh-btn-wine-sm"
-            style={{ width: '100%' }}
-            onClick={() => {
-              setShowScriptsDrawer(false);
-              onOpenUploadModal();
+        {/* Drawer Sticky Footer Upload CTA — Owner Only */}
+        {!isGuestScoped && (
+          <div
+            style={{
+              padding: '12px 14px',
+              borderTop: '1px solid var(--border-hairline)',
+              background: 'var(--bg-card-alt)',
             }}
           >
-            <Upload size={14} /> Upload .DOCX Files
-          </button>
-        </div>
+            <button
+              type="button"
+              className="sh-btn-wine sh-btn-wine-sm"
+              style={{ width: '100%' }}
+              onClick={() => {
+                setShowScriptsDrawer(false);
+                onOpenUploadModal();
+              }}
+            >
+              <Upload size={14} /> Upload .DOCX Files
+            </button>
+          </div>
+        )}
       </aside>
+      )}
 
-      {/* Whisper-Quiet Floating Left-Edge Pull Tab (Only when drawer is closed) */}
-      {!showScriptsDrawer && scripts.length > 0 && (
+      {/* Whisper-Quiet Floating Left-Edge Pull Tab (Only when drawer exists and is closed) */}
+      {canSwitchMultiple && !showScriptsDrawer && scripts.length > 0 && (
         <button
           type="button"
           className="ws-edge-tab-trigger"
@@ -846,8 +862,29 @@ export default function ProjectWorkspace({
                 flexWrap: 'wrap',
               }}
             >
-              {/* Left: Open Sub-Tabs Drawer Button + Quick Prev/Next + Format Picker + Mode Switcher */}
+              {/* Left: Open Sub-Tabs Drawer Button + Quick Prev/Next + Guest Pass Badge + Mode Switcher */}
               <div className="ws-primary-left" style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', minWidth: 0 }}>
+                {isGuestScoped && guestPass && (
+                  <span
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: 6,
+                      height: 32,
+                      padding: '0 10px',
+                      borderRadius: 999,
+                      background: 'var(--bg-lilac-soft)',
+                      color: 'var(--text-link)',
+                      fontSize: 12,
+                      fontWeight: 650,
+                    }}
+                  >
+                    <ShieldCheck size={13} />
+                    <span>Shared with {guestPass.label}</span>
+                  </span>
+                )}
+
+                {canSwitchMultiple && (
                 <div style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}>
                   <button
                     type="button"
@@ -924,6 +961,7 @@ export default function ProjectWorkspace({
                     </div>
                   )}
                 </div>
+                )}
 
                 {/* Prominent Design & Formatting Toggle (Tucked cleanly into Options on phones) */}
                 <button
@@ -1010,17 +1048,23 @@ export default function ProjectWorkspace({
                   <span>Prompter</span>
                 </button>
 
-                <button
-                  type="button"
-                  className={`${copiedLinkId === activeScript.id ? 'sh-btn-lilac' : 'sh-btn-outline'} ws-mobile-icon-only`}
-                  style={{ height: 36, padding: '0 10px', gap: 6, fontWeight: 600 }}
-                  onClick={() => handleCopyClientLink(activeScript)}
-                  aria-label="Copy direct script link"
-                  title="Copy a direct URL that opens this exact script immediately for your client"
-                >
-                  {copiedLinkId === activeScript.id ? <Check size={14} /> : <Link2 size={14} />}
-                  <span className="hide-mobile">{copiedLinkId === activeScript.id ? 'Link Copied' : 'Copy Link'}</span>
-                </button>
+                {!isGuestScoped && (
+                  <button
+                    type="button"
+                    className={`${copiedLinkId === activeScript.id ? 'sh-btn-lilac' : 'sh-btn-outline'} ws-mobile-icon-only`}
+                    style={{ height: 36, padding: '0 10px', gap: 6, fontWeight: 600 }}
+                    onClick={() =>
+                      onOpenAccessManager
+                        ? onOpenAccessManager(project, activeScript)
+                        : handleCopyClientLink(activeScript)
+                    }
+                    aria-label="Share scoped script link"
+                    title="Create a private scoped link for a viewer or copy direct access link"
+                  >
+                    {copiedLinkId === activeScript.id ? <Check size={14} /> : <Link2 size={14} />}
+                    <span className="hide-mobile">{copiedLinkId === activeScript.id ? 'Link Copied' : 'Share Link'}</span>
+                  </button>
+                )}
 
                 {!isSharedSnapshot && (
                   <button
@@ -1048,14 +1092,16 @@ export default function ProjectWorkspace({
                       </button>
                     )}
 
-                    <button
-                      type="button"
-                      className="sh-btn-outline hide-mobile"
-                      onClick={() => downloadScriptDocx(activeScript, activeScript.activeStyle)}
-                    >
-                      <Download size={14} />
-                      <span>Export .DOCX</span>
-                    </button>
+                    {canExport && (
+                      <button
+                        type="button"
+                        className="sh-btn-outline hide-mobile"
+                        onClick={() => downloadScriptDocx(activeScript, activeScript.activeStyle)}
+                      >
+                        <Download size={14} />
+                        <span>Export .DOCX</span>
+                      </button>
+                    )}
                   </>
                 )}
 
@@ -1185,50 +1231,54 @@ export default function ProjectWorkspace({
                             </button>
                           )}
 
-                          <button
-                            type="button"
-                            className="sh-popover-item"
-                            onClick={() => {
-                              setShowOptionsMenu(false);
-                              downloadScriptDocx(activeScript, activeScript.activeStyle);
-                            }}
-                          >
-                            <div className="sh-popover-icon"><Download size={15} /></div>
-                            <div>
-                              <div style={{ fontWeight: 600, fontSize: 13.5 }}>Export Styled .DOCX</div>
-                              <div className="sh-caption">Download this script formatted as {currentStyleObj.short}.</div>
-                            </div>
-                          </button>
+                          {canExport && (
+                            <>
+                              <button
+                                type="button"
+                                className="sh-popover-item"
+                                onClick={() => {
+                                  setShowOptionsMenu(false);
+                                  downloadScriptDocx(activeScript, activeScript.activeStyle);
+                                }}
+                              >
+                                <div className="sh-popover-icon"><Download size={15} /></div>
+                                <div>
+                                  <div style={{ fontWeight: 600, fontSize: 13.5 }}>Export Styled .DOCX</div>
+                                  <div className="sh-caption">Download this script formatted as {currentStyleObj.short}.</div>
+                                </div>
+                              </button>
 
-                          <button
-                            type="button"
-                            className="sh-popover-item"
-                            onClick={() => {
-                              setShowOptionsMenu(false);
-                              downloadScriptMarkdown(activeScript);
-                            }}
-                          >
-                            <div className="sh-popover-icon"><FileText size={15} /></div>
-                            <div>
-                              <div style={{ fontWeight: 600, fontSize: 13.5 }}>Export Clean Markdown (.MD)</div>
-                              <div className="sh-caption">Plain-text copy with headings and citations preserved.</div>
-                            </div>
-                          </button>
+                              <button
+                                type="button"
+                                className="sh-popover-item"
+                                onClick={() => {
+                                  setShowOptionsMenu(false);
+                                  downloadScriptMarkdown(activeScript);
+                                }}
+                              >
+                                <div className="sh-popover-icon"><FileText size={15} /></div>
+                                <div>
+                                  <div style={{ fontWeight: 600, fontSize: 13.5 }}>Export Clean Markdown (.MD)</div>
+                                  <div className="sh-caption">Plain-text copy with headings and citations preserved.</div>
+                                </div>
+                              </button>
 
-                          <button
-                            type="button"
-                            className="sh-popover-item"
-                            onClick={() => {
-                              setShowOptionsMenu(false);
-                              window.print();
-                            }}
-                          >
-                            <div className="sh-popover-icon"><Printer size={15} /></div>
-                            <div>
-                              <div style={{ fontWeight: 600, fontSize: 13.5 }}>Print or Save PDF</div>
-                              <div className="sh-caption">Clean page-ready print layout without UI chrome.</div>
-                            </div>
-                          </button>
+                              <button
+                                type="button"
+                                className="sh-popover-item"
+                                onClick={() => {
+                                  setShowOptionsMenu(false);
+                                  window.print();
+                                }}
+                              >
+                                <div className="sh-popover-icon"><Printer size={15} /></div>
+                                <div>
+                                  <div style={{ fontWeight: 600, fontSize: 13.5 }}>Print or Save PDF</div>
+                                  <div className="sh-caption">Clean page-ready print layout without UI chrome.</div>
+                                </div>
+                              </button>
+                            </>
+                          )}
                         </div>
 
                         {/* Opt-In Advanced Settings Toggle */}
@@ -1326,7 +1376,7 @@ export default function ProjectWorkspace({
               </div>
 
               <div className="hide-mobile" style={{ display: 'flex', alignItems: 'center', gap: 10, flexShrink: 0 }}>
-                {scripts.length > 1 && (isStudio || showDesignPanel || showAdvancedInSimple) && (
+                {!isGuestScoped && scripts.length > 1 && (isStudio || showDesignPanel || showAdvancedInSimple) && (
                   <button
                     type="button"
                     className="sh-btn-ghost"
@@ -1627,6 +1677,7 @@ export default function ProjectWorkspace({
                 <strong>{metrics.runtime175Min} min</strong> (@175 WPM edited) •{' '}
                 <strong>{metrics.runtime150Min} min</strong> (@150 WPM raw)
               </span>
+              {!isGuestScoped && (
               <button
                 type="button"
                 className="sh-link"
@@ -1635,6 +1686,7 @@ export default function ProjectWorkspace({
               >
                 Export All {scripts.length} Scripts (.DOCX)
               </button>
+              )}
             </div>
           )}
 
@@ -1929,6 +1981,7 @@ export default function ProjectWorkspace({
             </div>
 
             {/* Studio Exports & Compendium Inventory */}
+            {canExport && (
             <div style={{ padding: 16 }}>
               <div
                 style={{
@@ -1943,7 +1996,7 @@ export default function ProjectWorkspace({
               </div>
 
               <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginBottom: 18 }}>
-                {project.compendiumOverview && (
+                {!isGuestScoped && project.compendiumOverview && (
                   <button
                     type="button"
                     className="sh-btn-outline"
@@ -1953,13 +2006,23 @@ export default function ProjectWorkspace({
                     <FileSpreadsheet size={13} /> Master Inventory Table
                   </button>
                 )}
+                {!isGuestScoped && (
+                  <button
+                    type="button"
+                    className="sh-btn-outline"
+                    style={{ justifyContent: 'flex-start' }}
+                    onClick={() => downloadCompendiumDocx(project, activeScript.activeStyle)}
+                  >
+                    <Download size={13} /> Full Bank Compendium (.DOCX)
+                  </button>
+                )}
                 <button
                   type="button"
                   className="sh-btn-outline"
                   style={{ justifyContent: 'flex-start' }}
-                  onClick={() => downloadCompendiumDocx(project, activeScript.activeStyle)}
+                  onClick={() => downloadScriptDocx(activeScript, activeScript.activeStyle)}
                 >
-                  <Download size={13} /> Full Bank Compendium (.DOCX)
+                  <Download size={13} /> Export This Script (.DOCX)
                 </button>
                 <button
                   type="button"
@@ -2019,6 +2082,7 @@ export default function ProjectWorkspace({
                 </div>
               )}
             </div>
+            )}
           </aside>
         )}
       </div>

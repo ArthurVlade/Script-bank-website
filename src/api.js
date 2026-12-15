@@ -13,6 +13,7 @@ import {
   vaultGlobalSearch,
   vaultCheckScriptSeedStatus,
   vaultImportSharedScript,
+  vaultPurgePrivateCache,
 } from './lib/storageVault';
 import {
   exportScriptToDocxBytes,
@@ -44,6 +45,86 @@ export const checkScriptSeedStatus = (projectId, scriptObj) =>
   vaultCheckScriptSeedStatus(projectId, scriptObj);
 export const importSharedScript = (sharedProject, sharedScript) =>
   vaultImportSharedScript(sharedProject, sharedScript);
+export const purgePrivateCache = () => vaultPurgePrivateCache();
+
+async function apiJson(url, options = {}) {
+  const res = await fetch(url, {
+    credentials: 'include',
+    cache: 'no-store',
+    headers: {
+      'Content-Type': 'application/json',
+      ...(options.headers || {}),
+    },
+    ...options,
+  });
+  let data = null;
+  try {
+    data = await res.json();
+  } catch {
+    data = {};
+  }
+  return { ok: res.ok, status: res.status, data };
+}
+
+export async function fetchAuthSession() {
+  const { ok, data } = await apiJson('/api/auth/session');
+  if (!ok) {
+    return { authenticated: false, configured: false, storageMode: 'stateless' };
+  }
+  return data;
+}
+
+export async function loginOwner(passcode) {
+  return apiJson('/api/auth/login', {
+    method: 'POST',
+    body: JSON.stringify({ passcode }),
+  });
+}
+
+export async function logoutOwner() {
+  const res = await apiJson('/api/auth/logout', { method: 'POST' });
+  await vaultPurgePrivateCache();
+  return res;
+}
+
+export async function fetchProjectsCatalog() {
+  return apiJson('/api/projects?includeCatalog=1');
+}
+
+export async function fetchAccessPasses() {
+  return apiJson('/api/access');
+}
+
+export async function createAccessPass(payload) {
+  return apiJson('/api/access', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function updateAccessPass(id, patch) {
+  return apiJson(`/api/access/${encodeURIComponent(id)}`, {
+    method: 'PATCH',
+    body: JSON.stringify(patch),
+  });
+}
+
+export async function revokeAccessPass(id) {
+  return apiJson(`/api/access/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+  });
+}
+
+export async function fetchSharedPass(token) {
+  return apiJson(`/api/share/${encodeURIComponent(token)}`);
+}
+
+export async function unlockSharedPassWithPin(token, pin) {
+  return apiJson(`/api/share/${encodeURIComponent(token)}`, {
+    method: 'POST',
+    body: JSON.stringify({ pin }),
+  });
+}
 
 function triggerBlobDownload(bytesOrString, mimeType, filename) {
   const blob = new Blob([bytesOrString], { type: mimeType });
