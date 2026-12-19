@@ -218,6 +218,7 @@ export function NewProjectModal({ onCreated, onClose }) {
               <option value="adnan">Scholarly Emerald &amp; Burnished Gold</option>
               <option value="history">Archival Deep Navy</option>
               <option value="medicine">Clinical Deep Teal (Medicine)</option>
+              <option value="future">Royal Indigo (AI &amp; Future)</option>
               <option value="crime">Forensic Crimson</option>
             </select>
           </label>

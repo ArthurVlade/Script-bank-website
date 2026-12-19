@@ -12,6 +12,7 @@ const THEME_ACCENTS = {
   history: { dot: '#14284b', bg: 'var(--script-navy-tint)' },
   crime: { dot: '#8b1e1e', bg: 'var(--script-crimson-tint)' },
   medicine: { dot: '#0c5a63', bg: 'var(--script-medicine-tint)' },
+  future: { dot: '#432874', bg: 'var(--script-future-tint)' },
 };
 
 export default function ProjectsHub({

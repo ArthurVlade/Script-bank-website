@@ -19,7 +19,7 @@ const MASTER_COVER_RE =
 const APPENDIX_HEADING_RE =
   /^(?:REFERENCES|PRIMARY\s+SOURCES|FACT[\-\s]?CHECK|APPENDIX|SOURCES|METADATA|FORENSIC\s+MEDIA|VERIFIED\s+SOURCE|SEO\s*&\s*PACKAGING|VIDIQ|RESEARCH\s+DOSSIER|PRODUCTION\s+NOTES|BIBLIOGRAPHY|CASE\s+DOSSIER|B[\-\s]?ROLL\s*&\s*ARCHIVAL)/i;
 const CUE_BRACKET_RE =
-  /^\*?\[\s*(?:B[\-\s]?ROLL|SFX|MUSIC|ARCHIVAL|ARCHIVE|3D\s+MAP|ON[\-\s]?SCREEN|VISUAL|CAMERA|CUT\s+TO|TIMELINE|ANIMATION|LOWER\s+THIRD)[^\]]*\]\*?$/i;
+  /^\*?\[\s*(?:CLIP\s+REF|PAUSE|VO\s+DELIVERY|B[\-\s]?ROLL|SFX|MUSIC|ARCHIVAL|ARCHIVE|3D\s+MAP|ON[\-\s]?SCREEN|VISUAL|CAMERA|CUT\s+TO|TIMELINE|ANIMATION|LOWER\s+THIRD)[^\]]*\]\*?$/i;
 const REF_BADGE_RE = /^(?:QUR['’]?AN\s+REF|HADITH\s+REF|SOURCE\s+REF|REF\s*:)/i;
 const INLINE_CITATION_RE =
   /(\(\s*(?:Qur['’]?an\s*[-—:,]?\s*)?(?:Surah|Sura|Surat)\s+[A-Za-z'’\-]+(?:\s+[A-Za-z'’\-]+){0,3}[,\s]+\d{1,3}:\d{1,3}(?:[-–]\d{1,3})?\s*\)|(?:Surah|Sura|Surat)\s+[A-Za-z'’\-]+(?:\s+[A-Za-z'’\-]+){0,3}\s*(?:\(\s*\d{1,3}:\d{1,3}(?:[-–]\d{1,3})?\s*\)|,\s*\d{1,3}:\d{1,3}(?:[-–]\d{1,3})?)|\(\s*(?:Sahih\s+al-Bukhari|Sahih\s+Muslim|Sunan\s+Abi\s+Dawud|Jami['’]?\s+at-Tirmidhi|Sunan\s+an-Nasa['’]?i|Sunan\s+Ibn\s+Majah|Musnad\s+Ahmad|Muwatta\s+Malik)[^)\n]{1,55}\)|(?:Sahih\s+al-Bukhari|Sahih\s+Muslim|Sunan\s+Abi\s+Dawud|Jami['’]?\s+at-Tirmidhi|Sunan\s+an-Nasa['’]?i|Sunan\s+Ibn\s+Majah|Musnad\s+Ahmad)\s*(?:\(\s*(?:Hadith\s+)?\d{1,5}(?:[-–&,;\s]+\d{1,5})*\s*\)|,\s*(?:[Hh]adith\s+)?\d{1,5}(?:[-–&,;\s]+\d{1,5})*))/gi;
@@ -95,6 +95,18 @@ const STYLE_PALETTES = {
     accent: '0C5A63',
     tint: 'EAF5F6',
     quoteTint: 'EAF5F6',
+    text: '1A2026',
+    muted: '4A5568',
+    bodyFont: 'Georgia',
+    headingFont: 'Calibri',
+    bodyPt: 12,
+    lineTwips: 336,
+  },
+  original_future: {
+    primary: '432874',
+    accent: 'A67C2E',
+    tint: 'F2EEFA',
+    quoteTint: 'F2EEFA',
     text: '1A2026',
     muted: '4A5568',
     bodyFont: 'Georgia',
@@ -703,13 +715,14 @@ function parseTableElement(tblEl, rels, mediaMap, styleMap) {
 }
 
 function detectThemeFromNodes(nodes) {
-  const votes = { adnan: 0, history: 0, crime: 0, medicine: 0 };
+  const votes = { adnan: 0, history: 0, crime: 0, medicine: 0, future: 0 };
   for (const n of nodes.slice(0, 40)) {
     const h = n._themeHint || {};
     const col = (h.color || '').toUpperCase();
     const shd = (h.shading || '').toUpperCase();
     if (col === '0B5D3B' || ['EDF6F1', 'F3F9F6', 'EAF3EE'].includes(shd)) votes.adnan += 2;
     else if (col === '0C5A63' || ['EAF5F6', 'F4FAFB'].includes(shd)) votes.medicine += 2;
+    else if (col === '432874' || ['F2EEFA', 'F8F6FC'].includes(shd)) votes.future += 2;
     else if (col === '14284B' || shd === 'F0F4F8') votes.history += 2;
     else if (col === '8B1E1E' || shd === 'FDF2F2') votes.crime += 2;
   }

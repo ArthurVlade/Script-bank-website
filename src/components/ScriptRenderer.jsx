@@ -144,6 +144,12 @@ export default function ScriptRenderer({
         '--theme-accent-tint': 'var(--script-medicine-tint)',
       };
     }
+    if (effectiveTheme === 'future') {
+      return {
+        '--theme-accent-main': 'var(--script-future)',
+        '--theme-accent-tint': 'var(--script-future-tint)',
+      };
+    }
     if (effectiveTheme === 'wine') {
       return {
         '--theme-accent-main': 'var(--bg-wine)',
